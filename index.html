@@ -131,6 +131,8 @@
   .setup .err { color:var(--err); font-size:14px; text-align:center; min-height:20px; margin-top:10px; }
   .foot { text-align:center; margin:4px 0 12px; }
   .foot button { border:0; background:none; color:var(--mute); font:inherit; font-size:13px; text-decoration:underline; padding:6px; }
+  .sumstatus { text-align:center; font-size:12px; color:var(--mute); margin:-4px 0 8px; }
+  .sumstatus.err { color:var(--err); }
   .loading { text-align:center; color:var(--mute); padding:60px 0; }
   [hidden] { display:none !important; }
 </style>
@@ -217,6 +219,7 @@
 
   <!-- ================= TAB TỔNG HỢP ================= -->
   <section id="tab-sum" hidden>
+    <div class="sumstatus" id="sumStatus" hidden></div>
     <div class="months" id="months"></div>
     <div id="sumBody"><div class="loading">Đang tải…</div></div>
     <div class="foot"><button type="button" id="resetKey">Đổi mã bí mật / link API</button></div>
@@ -324,7 +327,7 @@
     document.querySelectorAll('nav button').forEach(function (b) { b.className = b.getAttribute('data-tab') === t ? 'on' : ''; });
     $('tab-add').hidden = t !== 'add';
     $('tab-sum').hidden = t !== 'sum';
-    if (t === 'sum' && S.sumStale) loadSummary();
+    if (t === 'sum') { if (S.sumStale) loadSummary(); else showSummary(); }
     window.scrollTo(0, 0);
   }
 
@@ -449,7 +452,7 @@
     if (S.edit) {
       var ed = S.edit;
       call('update', { row: ed.row, expect: expectOf(ed), entry: e }, function (d) {
-          S.busy = false; $('save').disabled = false; S.data = d; S.sumStale = true;
+          S.busy = false; $('save').disabled = false; S.data = d; S.sumStale = true; prefetchSummary();
           endEdit();
           msg(d.warn ? 'Đã cập nhật. ' + d.warn : 'Đã cập nhật', d.warn ? 'err' : 'ok');
         }, function (err) {
@@ -459,7 +462,7 @@
     }
     call('add', { entry: e }, function (d) {
         S.busy = false; $('save').disabled = false;
-        S.data = d; S.added = d.added; S.sumStale = true;
+        S.data = d; S.added = d.added; S.sumStale = true; prefetchSummary();
         var c = catOf(e.cat);
         msg('Đã lưu ' + fmt(amount) + 'đ · ' + split(c.name).main + (payOf(e.pay).card ? ' · đã ghi vào ' + payOf(e.pay).label : ''), 'ok');
         $('amount').value = ''; $('preview').textContent = 'Gõ 50 = 50.000đ'; $('desc').value = ''; $('note').value = '';
@@ -522,7 +525,7 @@
     var ed = S.edit;
     S.busy = true; $('delBtn').disabled = true; msg('Đang xóa…');
     call('delete', { row: ed.row, expect: expectOf(ed) }, function (d) {
-        S.busy = false; $('delBtn').disabled = false; S.data = d; S.sumStale = true;
+        S.busy = false; $('delBtn').disabled = false; S.data = d; S.sumStale = true; prefetchSummary();
         endEdit();
         msg(d.warn ? 'Đã xóa. ' + d.warn : 'Đã xóa', d.warn ? 'err' : 'ok');
       }, function (err) {
@@ -533,19 +536,48 @@
   function undo(r, btn) {
     btn.disabled = true;
     call('delete', { row: r.row, expect: expectOf(r) },
-      function (d) { S.data = d; S.added = null; S.sumStale = true; renderData(); msg(d.warn || 'Đã xóa dòng vừa nhập', d.warn ? 'err' : 'ok'); },
+      function (d) { S.data = d; S.added = null; S.sumStale = true; prefetchSummary(); renderData(); msg(d.warn || 'Đã xóa dòng vừa nhập', d.warn ? 'err' : 'ok'); },
       function (err) { btn.disabled = false; msg(err.message || String(err), 'err'); });
   }
 
   /* ---------------- Tổng hợp ---------------- */
+  // Tổng hợp được lưu sẵn trên máy: mở tab là hiện ngay số liệu lần trước, rồi cập nhật ngầm.
+  try { S.sum = JSON.parse(localStorage.getItem('sumCache') || 'null'); } catch (e) { S.sum = null; }
+  var sumLoading = false, sumTimer = null, sumVer = 0;
+  function sumStatus(text, cls) { var e = $('sumStatus'); e.textContent = text || ''; e.className = 'sumstatus ' + (cls || ''); e.hidden = !text; }
+  function onSumTab() { return !$('tab-sum').hidden; }
+  function showSummary() {
+    if (!S.sum) return false;
+    if (S.sumMonth === null) S.sumMonth = S.sum.month;
+    renderMonths(); renderSummary();
+    return true;
+  }
   function loadSummary() {
-    $('sumBody').textContent = '';
-    $('sumBody').appendChild(el('div', 'loading', 'Đang tải…'));
+    if (onSumTab()) {
+      if (showSummary()) sumStatus('Đang cập nhật…');
+      else { $('sumBody').textContent = ''; $('sumBody').appendChild(el('div', 'loading', 'Đang tải…')); }
+    }
+    if (sumLoading) return;
+    sumLoading = true;
+    var v = sumVer;
     call('summary', {}, function (s) {
-        S.sum = s; S.sumStale = false;
-        if (S.sumMonth === null) S.sumMonth = s.month;
-        renderMonths(); renderSummary();
-      }, function (err) { $('sumBody').textContent = 'Lỗi: ' + (err.message || err); });
+        sumLoading = false;
+        S.sum = s; S.sumStale = v !== sumVer;   // có thay đổi trong lúc tải thì tải lại
+        if (S.sumStale) setTimeout(loadSummary, 0);
+        try { localStorage.setItem('sumCache', JSON.stringify(s)); } catch (e) {}
+        if (onSumTab()) { showSummary(); sumStatus(''); }
+      }, function (err) {
+        sumLoading = false;
+        if (!onSumTab()) return;
+        if (S.sum) sumStatus('Chưa cập nhật được: ' + (err.message || err), 'err');
+        else $('sumBody').textContent = 'Lỗi: ' + (err.message || err);
+      });
+  }
+  /** Tải trước tổng hợp ở chế độ ngầm (sau khi mở app hoặc vừa lưu/sửa/xóa). */
+  function prefetchSummary(ms) {
+    sumVer++;
+    clearTimeout(sumTimer);
+    sumTimer = setTimeout(function () { if (S.sumStale) loadSummary(); }, ms || 1500);
   }
   function renderMonths() {
     var box = $('months'); box.textContent = '';
@@ -666,11 +698,12 @@
   function start() {
     if (!apiUrl() || !apiKey()) { showSetup(''); return; }
     call('init', {}, function (d) {
-      S.data = d; S.sumStale = true;
+      S.data = d; S.sumStale = true; prefetchSummary();
       $('setup').hidden = true; $('loading').hidden = true; $('nav').hidden = false;
       document.querySelector('header .sub').hidden = false;
       showTab('add');
       if (built) { endEdit(); renderData(); } else { built = true; buildAdd(); }
+      prefetchSummary(300);
     }, function (err) {
       $('loading').textContent = 'Lỗi: ' + (err.message || err);
       var b = el('button', 'undo', 'Thử lại'); b.type = 'button';
