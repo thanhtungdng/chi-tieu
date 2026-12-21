@@ -135,6 +135,17 @@
   .sumstatus.err { color:var(--err); }
   .loading { text-align:center; color:var(--mute); padding:60px 0; }
   [hidden] { display:none !important; }
+  .drow { display:flex; align-items:center; gap:8px; }
+  .drow .dl { font-size:12px; font-weight:600; color:var(--mute); text-transform:uppercase; letter-spacing:.4px; flex:none; }
+  .drow .seg { flex:1.2; padding:2px; border-radius:10px; }
+  .drow .seg button { padding:6px 4px; font-size:13.5px; border-radius:8px; white-space:nowrap; }
+  .drow input { flex:1; min-width:0; font-size:16px; padding:5px 8px; border-radius:10px; }   /* 16px: iPhone không tự phóng to khi chạm */
+  .mgrid { margin-bottom:10px; }
+  .mgrid button { border:1px solid var(--line); background:#fff; font:inherit; color:var(--ink); }
+  .mgrid button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .mgrid .yr { width:100%; border-radius:12px; padding:8px; font-size:15px; font-weight:600; margin-bottom:8px; }
+  .mgrid .mm { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
+  .mgrid .mm button { border-radius:10px; padding:7px 0; font-size:14px; }
 </style>
 </head>
 <body>
@@ -167,8 +178,7 @@
   <section id="tab-add" hidden>
     <div class="card" id="formCard">
       <div class="editbar" id="editbar" hidden><span>Đang sửa: <b id="editWhat"></b></span><button type="button" id="editCancel">Hủy</button></div>
-      <div class="lbl">Ngày</div>
-      <div class="row2">
+      <div class="drow"><span class="dl">Ngày</span>
         <div class="seg"><button type="button" data-d="0">Hôm nay</button><button type="button" data-d="-1">Hôm qua</button></div>
         <input type="date" id="date">
       </div>
@@ -580,15 +590,17 @@
     sumTimer = setTimeout(function () { if (S.sumStale) loadSummary(); }, ms || 1500);
   }
   function renderMonths() {
-    var box = $('months'); box.textContent = '';
-    var opts = [{ v: 0, t: 'Cả năm' }];
-    for (var m = 1; m <= 12; m++) opts.push({ v: m, t: 'T' + m });
-    opts.forEach(function (o) {
-      var b = el('button', S.sumMonth === o.v ? 'on' : '', o.t); b.type = 'button';
-      b.addEventListener('click', function () { S.sumMonth = o.v; renderMonths(); renderSummary(); });
-      box.appendChild(b);
-      if (S.sumMonth === o.v) setTimeout(function () { b.scrollIntoView({ inline: 'center', block: 'nearest' }); }, 0);
-    });
+    var box = $('months'); box.textContent = ''; box.className = 'mgrid';
+    var yb = el('button', 'yr' + (S.sumMonth === 0 ? ' on' : ''), 'Cả năm'); yb.type = 'button';
+    yb.addEventListener('click', function () { S.sumMonth = 0; renderMonths(); renderSummary(); });
+    box.appendChild(yb);
+    var g = el('div', 'mm');
+    for (var m = 1; m <= 12; m++) (function (m) {
+      var b = el('button', S.sumMonth === m ? 'on' : '', 'T' + m); b.type = 'button';
+      b.addEventListener('click', function () { S.sumMonth = m; renderMonths(); renderSummary(); });
+      g.appendChild(b);
+    })(m);
+    box.appendChild(g);
   }
   function pick(arr) {
     if (S.sumMonth === 0) return arr.reduce(function (a, b) { return a + (b || 0); }, 0);
