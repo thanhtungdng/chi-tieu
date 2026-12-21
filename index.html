@@ -146,6 +146,16 @@
   .mgrid .yr { width:100%; border-radius:12px; padding:8px; font-size:15px; font-weight:600; margin-bottom:8px; }
   .mgrid .mm { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
   .mgrid .mm button { border-radius:10px; padding:7px 0; font-size:14px; }
+  .replink3 { float:right; text-transform:none; letter-spacing:0; font-size:12.5px; color:var(--acc); text-decoration:none; font-weight:600; }
+  .dbox { flex:1; min-width:0; position:relative; display:flex; align-items:center; justify-content:space-between; gap:6px;
+          border:1px solid var(--line); border-radius:10px; background:#fff; padding:6px 10px; font-size:16px; }
+  .dbox::after { content:'📅'; font-size:15px; }
+  .dbox input { position:absolute; inset:0; width:100%; height:100%; opacity:0; padding:0; border:0; }
+  .evhd { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+  .evhd .lbl { margin:0; }
+  .thr { display:flex; gap:4px; flex:none; }
+  .thr button { white-space:nowrap; border:1px solid var(--line); background:#fff; border-radius:999px; padding:3px 9px; font:inherit; font-size:12.5px; color:var(--ink); }
+  .thr button.on { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
 </style>
 </head>
 <body>
@@ -180,7 +190,7 @@
       <div class="editbar" id="editbar" hidden><span>Đang sửa: <b id="editWhat"></b></span><button type="button" id="editCancel">Hủy</button></div>
       <div class="drow"><span class="dl">Ngày</span>
         <div class="seg"><button type="button" data-d="0">Hôm nay</button><button type="button" data-d="-1">Hôm qua</button></div>
-        <input type="date" id="date">
+        <label class="dbox"><span id="dateTxt"></span><input type="date" id="date"></label>
       </div>
 
       <div class="lbl">Nội dung</div>
@@ -423,6 +433,7 @@
   }
   function setDate(iso) {
     $('date').value = iso;
+    $('dateTxt').textContent = iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : 'Chọn ngày';
     document.querySelectorAll('[data-d]').forEach(function (b) {
       b.className = isoOffset(Number(b.getAttribute('data-d'))) === iso ? 'on' : '';
     });
@@ -668,7 +679,38 @@
     pc.appendChild(pg);
     body.appendChild(pc);
 
-    // Thẻ tín dụng
+    // Khoản chi lớn trong tháng (giống dòng 24 "Sự kiện trong tháng" ở sheet Báo cáo)
+    if (S.sumMonth !== 0 && s.events) {
+      var thr = Number(localStorage.getItem('eventMin')) || s.eventMin || 500000;
+      var ev = (s.events[S.sumMonth - 1] || []).filter(function (x) { return x.amount > thr; });
+      var ec = el('div', 'card');
+      var eh = el('div', 'evhd');
+      eh.appendChild(el('div', 'lbl', 'Khoản chi lớn'));
+      var ch = el('div', 'thr');
+      [200000, 500000, 1000000].forEach(function (v) {
+        var b = el('button', thr === v ? 'on' : '', '> ' + short(v).replace(' ', '')); b.type = 'button';
+        b.addEventListener('click', function () { localStorage.setItem('eventMin', v); renderSummary(); });
+        ch.appendChild(b);
+      });
+      eh.appendChild(ch); ec.appendChild(eh);
+      var eu = el('ul', 'list');
+      if (!ev.length) eu.appendChild(el('li', 'empty', 'Không có khoản nào'));
+      ev.forEach(function (x) {
+        var c = catOf(x.cat), li = el('li');
+        li.appendChild(el('div', 'bubble', c.icon));
+        var mid = el('div', 'grow');
+        mid.appendChild(el('div', 't1', x.desc));
+        mid.appendChild(el('div', 't2', x.date + ' · ' + split(c.name).main + (x.person ? ' · ' + x.person : '')));
+        li.appendChild(mid);
+        li.appendChild(el('div', 'amt', fmt(x.amount)));
+        eu.appendChild(li);
+      });
+      ec.appendChild(eu);
+      body.appendChild(ec);
+    }
+
+    // Thẻ tín dụng: chỉ hiện ở "Cả năm"
+    if (S.sumMonth === 0) {
     var cc = el('div', 'card');
     cc.appendChild(el('div', 'lbl', 'Thẻ tín dụng (hiện tại)'));
     s.cards.forEach(function (c) {
@@ -689,19 +731,13 @@
       cc.appendChild(box);
     });
     body.appendChild(cc);
+    }
 
     // Mở file gốc
-    if (s.links && s.links.length) {
-      var lc = el('div', 'card');
-      lc.appendChild(el('div', 'lbl', 'Mở file gốc'));
-      var lg = el('div', 'links');
-      s.links.forEach(function (l) {
-        if (!/^https:\/\//.test(l.url)) return;
-        var a = el('a', null, l.label); a.href = l.url; a.target = '_blank'; a.rel = 'noopener';
-        lg.appendChild(a);
-      });
-      lc.appendChild(lg);
-      body.appendChild(lc);
+    var rep = (s.links || []).filter(function (l) { return l.label === 'Báo cáo' && /^https:\/\//.test(l.url); })[0];
+    if (rep && S.sumMonth === 0) {
+      var a = el('a', 'replink3', 'Mở sheet Báo cáo ↗'); a.href = rep.url; a.target = '_blank'; a.rel = 'noopener';
+      hero.querySelector('.lbl').appendChild(a);
     }
   }
 
