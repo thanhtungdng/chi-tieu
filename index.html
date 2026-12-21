@@ -654,7 +654,8 @@
     if (S.sumMonth === 0) return arr.reduce(function (a, b) { return a + (b || 0); }, 0);
     return arr[S.sumMonth - 1] || 0;
   }
-  function donut(parts, sum) {
+  /** Vòng tròn vẽ theo tỷ lệ các nhóm dương (sum); số ở giữa và % lấy theo Tổng chi thật (total, gồm cả khoản hoàn tiền). */
+  function donut(parts, sum, total) {
     var NS = 'http://www.w3.org/2000/svg', R = 70, W = 22, C = 2 * Math.PI * R, gap = parts.length > 1 ? 2 : 0;
     var wrap = el('div', 'donut');
     var svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 180 180'); svg.setAttribute('width', '180'); svg.setAttribute('height', '180');
@@ -669,13 +670,13 @@
       svg.appendChild(c); off += len;
     });
     wrap.appendChild(svg);
-    var mid = el('div', 'dmid'); mid.appendChild(el('div', 'dn', 'Tổng chi')); mid.appendChild(el('div', 'dv', short(sum)));
+    var mid = el('div', 'dmid'); mid.appendChild(el('div', 'dn', 'Tổng chi')); mid.appendChild(el('div', 'dv', Math.abs(total) >= 1e6 ? (total / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' tr' : fmt(total)));
     wrap.appendChild(mid);
     var box = el('div', 'dbox2'); box.appendChild(wrap);
     var lg = el('div', 'dleg');
     parts.forEach(function (p) {
       var r = el('div', 'dl1'); var sw = el('span', 'sw'); sw.style.background = p.color; r.appendChild(sw);
-      r.appendChild(el('span', 'dn1', p.name)); r.appendChild(el('span', 'dp', Math.round(p.v / sum * 100) + '%'));
+      r.appendChild(el('span', 'dn1', p.name)); r.appendChild(el('span', 'dp', total ? (p.v / total * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + '%' : ''));
       lg.appendChild(r);
     });
     box.appendChild(lg);
@@ -724,7 +725,7 @@
     var restV = others.reduce(function (a, x) { return a + x.v; }, 0);
     if (restV > 0) parts.push({ name: 'Còn lại (' + others.length + ' nhóm)', v: restV, color: REST });
     var sumPos = parts.reduce(function (a, p) { return a + p.v; }, 0);
-    if (sumPos > 0) gc.appendChild(donut(parts, sumPos));
+    if (sumPos > 0) gc.appendChild(donut(parts, sumPos, total));
     shown.forEach(function (x, idx) {
       x.color = colorOf[x.c.code] || REST;
       var li = el('li');
