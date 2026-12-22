@@ -250,6 +250,7 @@
   .lock .err { color:var(--err); font-size:14px; min-height:20px; margin-bottom:10px; }
   .keys { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
   .keys button { height:58px; border:0; border-radius:14px; background:#fff; box-shadow:0 1px 2px rgba(16,24,40,.08); font:inherit; font-size:24px; font-weight:600; color:var(--ink); }
+  .lock .check { justify-content:center; margin-top:18px; }
   .keys button.txt { background:none; box-shadow:none; font-size:15px; color:var(--mute); }
   .lvl { float:right; border:0; background:none; color:var(--acc); font:inherit; font-size:13px; font-weight:600; padding:0; text-transform:none; letter-spacing:0; }
   .lvform { margin-top:12px; border-top:1px solid var(--line); padding-top:12px; } .lvform input { text-align:right; font-weight:600; }
@@ -286,6 +287,7 @@
   <section id="lock" class="lock" hidden>
     <h2>🔒 Phần cá nhân</h2><p>Nhập mã riêng 6 số</p>
     <div class="dots" id="dots"></div><div class="err" id="lockErr" role="alert"></div><div class="keys" id="keys"></div>
+    <label class="check"><input type="checkbox" id="remember" checked> Nhớ mã trên máy này</label>
   </section>
 
   <!-- ================= TAB NHẬP ================= -->
@@ -405,6 +407,9 @@
   /* Sổ đang xem: 'fam' hoặc 'me'. Số cá nhân chỉ giữ trong bộ nhớ, không lưu lên máy. */
   S.book = 'fam'; var pin = '', epoch = 0, kept = { fam: {}, me: {} };
   function isMe() { return S.book === 'me'; }
+  /* Mã riêng nhớ trên máy (nếu chọn): máy này không phải nhập lại, máy khác vẫn phải nhập. */
+  function savedPin() { return localStorage.getItem('mePin') || ''; }
+  function forgetPin() { localStorage.removeItem('mePin'); }
   function call(action, args, ok0, fail0) {
     // Đổi sổ hoặc khóa trong lúc chờ thì bỏ kết quả về trễ, để số của hai sổ không lẫn nhau
     var me = isMe(), ep = epoch, same = function (f) { return function (x) { if (epoch === ep) f(x); }; }, ok = same(ok0), fail = same(fail0);
@@ -423,7 +428,10 @@
       clearTimeout(timer);
       if (res && res.ok) return ok(res.data);
       if (epoch !== ep) return;
-      if (res && res.pin) { S.busy = false; $('save').disabled = $('delBtn').disabled = false; pin = ''; showLock(res.error); return; }
+      if (res && res.pin) { S.busy = false; $('save').disabled = $('delBtn').disabled = false; 
+        if (/^Sai/.test(res.error)) forgetPin();   // mã đã đổi trong file; đang bị khóa tạm thì vẫn giữ mã đã nhớ
+        pin = ''; showLock(res.error); return;
+      }
       if (res && res.auth) { if (isMe()) lockMe(); showSetup(res.error); return; }
       fail(new Error((res && res.error) || 'Lỗi không rõ'));
     }).catch(function (err) {
@@ -470,14 +478,26 @@
     if (!S.hist) S.hist = {};
     document.body.className = b === 'me' ? 'me' : '';
     document.querySelectorAll('[data-book]').forEach(function (x) { x.className = x.getAttribute('data-book') === b ? 'on' : ''; });
+    if (b === 'me') pin = pin || savedPin();
     if (b === 'me' && !pin) { showLock(''); return; }
+    if (b === 'me' && !S.data) { loadMe(); return; }
     openBook();
   }
+  /** Máy đã nhớ mã: vào thẳng, máy chủ vẫn kiểm tra mã. */
+  function loadMe() {
+    ['tab-add', 'tab-sum', 'tab-rep', 'nav', 'lock'].forEach(function (id) { $(id).hidden = true; });
+    $('title').className = ''; $('title').textContent = 'Chi tiêu ' + kept.fam.data.year;
+    var box = $('loading'); box.hidden = false; box.textContent = 'Đang tải…';
+    call('init', {}, function (d) { S.data = d; openBook(); }, function (e) {
+      box.textContent = 'Lỗi: ' + e.message; box.appendChild(el('br'));
+      var b = el('button', 'undo', 'Thử lại'); b.type = 'button'; b.addEventListener('click', loadMe); box.appendChild(b);
+    });
+  }
   function openBook() {
-    $('lock').hidden = true; $('nav').hidden = false;
+    $('lock').hidden = true; $('loading').hidden = true; $('nav').hidden = false;
     var me = isMe();
     ['peopleLbl', 'people', 'month', 'monthLbl', 'resetKey'].forEach(function (id) { $(id).hidden = me; });
-    $('lockNow').hidden = !me; $('moreLbl').textContent = me ? '+ Ghi chú' : '+ Ghi chú, tháng ghi sổ';
+    $('lockNow').hidden = !me; $('lockNow').textContent = savedPin() ? 'Khóa và bỏ nhớ mã trên máy này' : 'Khóa phần cá nhân ngay'; $('moreLbl').textContent = me ? '+ Ghi chú' : '+ Ghi chú, tháng ghi sổ';
     endEdit(); showTab(curTab); prefetchSummary(300);
   }
   function showLock(err) {
@@ -493,7 +513,10 @@
         $('lockErr').textContent = ''; dots();
         if (v.length < 6 || k === '⌫') return;
         pin = v; $('lockErr').textContent = 'Đang kiểm tra…';
-        call('init', {}, function (d) { S.data = d; openBook(); }, function (e) { pin = ''; showLock(e.message); });
+        call('init', {}, function (d) {
+          if ($('remember').checked) localStorage.setItem('mePin', pin);
+          S.data = d; openBook();
+        }, function (e) { pin = ''; showLock(e.message); });
       });
       box.appendChild(b);
     });
@@ -505,7 +528,7 @@
     kept.me = {};
   }
   document.querySelectorAll('[data-book]').forEach(function (b) { b.addEventListener('click', function () { setBook(b.getAttribute('data-book')); }); });
-  $('lockNow').addEventListener('click', lockMe);
+  $('lockNow').addEventListener('click', function () { forgetPin(); lockMe(); });
 
   /* ---------------- Tabs ---------------- */
   document.querySelectorAll('nav button').forEach(function (b) {
@@ -814,7 +837,7 @@
   var hiddenAt = 0;
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { hiddenAt = Date.now(); return; }
-    if (hiddenAt && Date.now() - hiddenAt > 300000 && pin) lockMe();
+    if (hiddenAt && Date.now() - hiddenAt > 300000 && pin && !savedPin()) lockMe();
     if (hiddenAt && Date.now() - hiddenAt > 600000 && S.data && !isNow()) { S.viewYear = null; S.sumMonth = null; if (!$('tab-sum').hidden) showSummary(); }
   });
   function renderMonths() {
