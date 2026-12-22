@@ -1088,14 +1088,14 @@
   /** Phần gia đình do mình trả, theo nhóm. Chỉ xem. */
   function famCard(s) {
     var card = el('div', 'card'), ul = el('ul', 'list'), rows = s.fam.categories.map(function (c) { return { c: c, v: bothSum(c.months) }; })
-      .filter(function (x) { return x.v; }).sort(function (a, b) { return b.v - a.v; }), t = rows.reduce(function (a, x) { return a + x.v; }, 0), max = rows.length ? rows[0].v : 1;
+      .filter(function (x) { return x.v; }).sort(function (a, b) { return b.v - a.v; }), t = rows.reduce(function (a, x) { return a + Math.max(0, x.v); }, 0), max = rows.length ? rows[0].v : 1;   // số âm: tiền nhận từ người kia, hoàn tiền
     card.appendChild(el('div', 'lbl', 'Chi gia đình do ' + s.fam.name + ' trả'));
     if (!rows.length) ul.appendChild(el('li', 'empty', 'Chưa có khoản nào'));
     rows.forEach(function (x) {
       var li = el('li'), mid = el('div', 'grow'), mini = el('div', 'mini'), f = el('span'), right = el('div');
       li.appendChild(el('div', 'bubble', x.c.icon)); mid.appendChild(el('div', 't0', split(x.c.name).main));
       f.style.width = Math.max(0, x.v / max * 100) + '%'; f.style.background = 'var(--fam)'; f.style.opacity = 1; mini.appendChild(f); mid.appendChild(mini); li.appendChild(mid);
-      right.appendChild(el('div', 'amt', fmt(x.v))); right.appendChild(el('div', 'pct', (x.v / t * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + '%')); li.appendChild(right); ul.appendChild(li);
+      right.appendChild(el('div', 'amt', fmt(x.v))); right.appendChild(el('div', 'pct', x.v > 0 ? (x.v / t * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + '%' : 'đã trừ')); li.appendChild(right); ul.appendChild(li);
     });
     card.appendChild(ul);
     return card;
