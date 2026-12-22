@@ -71,6 +71,7 @@
   .badge.TCB { background:#e0edff; color:#1d5fd1; }
   .badge.VPB { background:#f1e8ff; color:#7a3fd1; }
   ul.list li.tap { cursor:pointer; }
+  ul.list li.pend { opacity:.5; }
   ul.list li.editing { background:var(--acc-soft); margin:0 -8px; padding-left:8px; padding-right:8px; border-radius:10px; }
   .editbar { display:flex; justify-content:space-between; align-items:center; gap:8px; background:#fff7e6; color:#8a5300;
              border-radius:10px; padding:8px 10px; font-size:13px; margin-bottom:12px; }
@@ -473,7 +474,7 @@
     if (S.data && built && $('lock').hidden) endEdit();
     KEYS.forEach(function (k) { kept[S.book][k] = S[k]; S[k] = kept[b][k]; });
     ['sumBody', 'repBody', 'editWhat', 'recent', 'sugg'].forEach(function (id) { $(id).textContent = ''; });   // không để số của sổ trước nằm lại trên trang
-    S.book = b; S.added = null; S.sumStale = true; S.lvEdit = false; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
+    S.book = b; S.added = null; S.pend = null; S.sumStale = true; S.lvEdit = false; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
     if (S.sumMonth === undefined) S.sumMonth = null;
     if (!S.hist) S.hist = {};
     document.body.className = b === 'me' ? 'me' : '';
@@ -648,8 +649,8 @@
     });
     $('date').addEventListener('change', function () { setDate($('date').value); });
     $('save').addEventListener('click', save);
-    $('editCancel').addEventListener('click', endEdit);
-    $('cancelBtn').addEventListener('click', endEdit);
+    $('editCancel').addEventListener('click', function () { doneEdit(); });
+    $('cancelBtn').addEventListener('click', function () { doneEdit(); });
     $('delBtn').addEventListener('click', del);
     setDate(S.data.today);
     renderPays(); renderCats(); renderPeople(); renderData();
@@ -668,7 +669,7 @@
       var ed = S.edit;
       call('update', { row: ed.row, expect: expectOf(ed), entry: e }, function (d) {
           S.busy = false; $('save').disabled = false; S.data = d; S.sumStale = true; prefetchSummary();
-          endEdit();
+          doneEdit(true, d.warn);
           msg(d.warn ? 'Đã cập nhật. ' + d.warn : 'Đã cập nhật', d.warn ? 'err' : 'ok');
         }, function (err) {
           S.busy = false; $('save').disabled = false; msg(err.message || String(err), 'err');
@@ -706,7 +707,7 @@
     $('neg').checked = r.amount < 0;
     $('amount').value = String(Math.abs(r.amount));
     $('amount').disabled = !!r.formula;
-    $('preview').textContent = r.formula ? 'Số tiền tính tự động từ sheet tháng, không sửa ở đây' : '= ' + fmt(r.amount) + ' đ';
+    $('preview').textContent = r.formula ? 'Tính tự động từ chỉ số ở sheet tháng, không sửa hay xóa ở đây' : '= ' + fmt(r.amount) + ' đ';
     $('note').value = r.note || '';
     $('month').value = r.month || '';
     if (r.note || r.month) $('formCard').querySelector('details').open = true;
@@ -717,14 +718,29 @@
     $('editWhat').textContent = (r.desc || split(catOf(r.cat).name).main) + ' · ' + r.date;
     $('editbar').hidden = false; $('editActions').hidden = false;
     $('save').textContent = 'Cập nhật';
-    $('delBtn').textContent = 'Xóa khoản này'; $('delBtn').className = 'del';
+    $('delBtn').textContent = 'Xóa khoản này'; $('delBtn').className = 'del'; $('delBtn').hidden = !!r.formula;
     msg('');
     renderData();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  /** Bấm một khoản ở Tổng hợp: sửa ở tab Nhập, xong thì quay lại đúng chỗ cũ. */
+  function editFromSum(r) {
+    if (S.busy) return;
+    var y = window.scrollY;
+    showTab('add'); startEdit(r); S.back = { y: y, row: r.row };
+    window.scrollTo(0, 0);
+  }
+  /** Kết thúc sửa. saved: đã lưu hoặc xóa; có cảnh báo thì ở lại tab Nhập để đọc. */
+  function doneEdit(saved, warn) {
+    var b = S.back;
+    endEdit();
+    if (!b || warn) return;
+    S.pend = saved ? b.row : null;   // dòng này mờ đi tới khi tải xong số mới
+    showTab('sum'); window.scrollTo(0, b.y);
+  }
   function endEdit() {
-    S.edit = null; S.delArm = false;
+    S.edit = null; S.back = null; S.delArm = false;
     $('editbar').hidden = true; $('editActions').hidden = true;
     $('save').textContent = isMe() ? 'Lưu vào Cá nhân' : 'Lưu vào Gia đình';
     resetForm(); renderData(); msg('');
@@ -741,7 +757,7 @@
     S.busy = true; $('delBtn').disabled = true; msg('Đang xóa…');
     call('delete', { row: ed.row, expect: expectOf(ed) }, function (d) {
         S.busy = false; $('delBtn').disabled = false; S.data = d; S.sumStale = true; prefetchSummary();
-        endEdit();
+        doneEdit(true, d.warn);
         msg(d.warn ? 'Đã xóa. ' + d.warn : 'Đã xóa', d.warn ? 'err' : 'ok');
       }, function (err) {
         S.busy = false; $('delBtn').disabled = false; msg(err.message || String(err), 'err');
@@ -780,7 +796,7 @@
     var v = sumVer;
     call('summary', {}, function (s) {
         sumLoading = false;
-        S.sum = s; S.sumStale = v !== sumVer;   // có thay đổi trong lúc tải thì tải lại
+        S.sum = s; S.pend = null; S.sumStale = v !== sumVer;   // có thay đổi trong lúc tải thì tải lại
         if (S.sumStale) setTimeout(loadSummary, 0);
         if (!isMe()) try { localStorage.setItem('sumCache', JSON.stringify(s)); } catch (e) {}
         if (onSumTab()) { if (!S.bgEdit && !S.lvEdit) showSummary(); sumStatus(''); }
@@ -1109,7 +1125,8 @@
       var eu = el('ul', 'list');
       if (!ev.length) eu.appendChild(el('li', 'empty', 'Không có khoản nào'));
       ev.forEach(function (x) {
-        var c = catOf(x.cat), li = el('li');
+        var c = catOf(x.cat), can = x.row && isNow(), li = el('li', can ? 'tap' + (S.pend === x.row ? ' pend' : '') : '');
+        if (can) li.addEventListener('click', function () { editFromSum(x); });
         li.appendChild(el('div', 'bubble', c.icon));
         var mid = el('div', 'grow');
         mid.appendChild(el('div', 't1', x.desc || split(c.name).main));
@@ -1119,7 +1136,7 @@
         li.appendChild(el('div', 'amt', fmt(x.amount)));
         eu.appendChild(li);
       });
-      if (full && ev.length) ec.appendChild(el('div', 'hint', ev.length + ' khoản, cộng ' + fmt(ev.reduce(function (a, x) { return a + x.amount; }, 0)) + 'đ'));
+      if (full && ev.length) ec.appendChild(el('div', 'hint', ev.length + ' khoản, cộng ' + fmt(ev.reduce(function (a, x) { return a + x.amount; }, 0)) + 'đ' + (ev[0].row && isNow() ? ' · bấm vào một dòng để sửa' : '')));
       ec.appendChild(eu);
       body.appendChild(ec);
     }
