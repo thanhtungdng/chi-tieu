@@ -323,9 +323,9 @@
         <span class="cur">đ</span>
       </div>
       <div class="preview" id="preview">Gõ 50 = 50.000đ</div>
-      <label class="check"><input type="checkbox" id="neg"> Khoản hoàn tiền (ghi số âm)</label>
+      <label class="check" id="negLbl"><input type="checkbox" id="neg"> Khoản hoàn tiền (ghi số âm)</label>
 
-      <div class="lbl">Thanh toán</div>
+      <div class="lbl" id="paysLbl">Thanh toán</div>
       <div class="seg" id="pays"></div>
 
       <div class="lbl" id="peopleLbl">Người tạm chi</div>
@@ -334,6 +334,13 @@
 
       <div class="lbl">Phân loại</div>
       <div class="cats" id="cats"></div>
+      <div id="moveBox" style="padding-top:14px" hidden>
+        <div class="lbl">Người chuyển</div>
+        <div class="seg" id="mvFrom"></div>
+        <div class="lbl">Người nhận</div>
+        <div class="seg" id="mvTo"></div>
+        <div class="hint" id="mvHint"></div>
+      </div>
 
       <details>
         <summary id="moreLbl">+ Ghi chú, tháng ghi sổ</summary>
@@ -381,7 +388,7 @@
 <script>
 (function () {
   var S = { data:null, sum:null, sumStale:true, sumMonth:null, cat:'', pay:'TM/CK',
-            person: localStorage.getItem('person') || 'T', added:null, busy:false, edit:null, delArm:false };
+            person: localStorage.getItem('person') || 'T', from: 'M', to: 'T', added:null, busy:false, edit:null, delArm:false };
   var $ = function (id) { return document.getElementById(id); };
   var el = function (tag, cls, text) {
     var e = document.createElement(tag);
@@ -402,6 +409,8 @@
     return m ? { main: m[1], hint: m[2] } : { main: name || '', hint: '' };
   };
   var catOf = function (code) {
+    var mv = S.data && S.data.move;
+    if (mv && mv.code === code) return mv;
     var c = (S.data || S.sum).categories.filter(function (x) { return x.code === code; })[0];
     return c || { code: code, icon: '•', name: code };
   };
@@ -587,18 +596,48 @@
   }
   function renderCats() {
     var box = $('cats'); box.textContent = '';
-    S.data.categories.forEach(function (c) {
+    // Ô chuyển tiền chỉ có ở phần Gia đình; đang sửa thì không đổi được giữa khoản chi và khoản chuyển tiền
+    var mv = S.data.move, list = S.edit && isMove(S.edit.cat) ? [] : S.data.categories;
+    if (mv && (!S.edit || isMove(S.edit.cat))) list = list.concat([mv]);
+    list.forEach(function (c) {
       var s = split(c.name);
       var b = el('button', 'cat' + (S.cat === c.code ? ' on' : ''));
       b.type = 'button';
       b.appendChild(el('span', 'ic', c.icon));
       b.appendChild(el('span', 'nm', s.main));
       if (s.hint) b.appendChild(el('span', 'ht', s.hint));
-      b.addEventListener('click', function () { S.cat = c.code; renderCats(); });
+      b.addEventListener('click', function () { S.cat = c.code; renderCats(); renderPeople(); });
       box.appendChild(b);
     });
   }
+  function isMove(code) { return !!(S.data.move && code === S.data.move.code); }
+  function nameOf(p) { return S.data.move.people.filter(function (x) { return x.code === p; })[0].name; }
+  /** Khoản chuyển tiền: thay phần thanh toán và người chi bằng người chuyển, người nhận. */
+  function renderMove() {
+    var on = isMove(S.cat), all = S.data.people;
+    $('moveBox').hidden = !on;
+    ['negLbl', 'paysLbl', 'pays'].forEach(function (id) { $(id).hidden = on; });
+    ['peopleLbl', 'people'].forEach(function (id) { $(id).hidden = on || isMe(); });
+    if (!on) return false;
+    if ($('neg').checked) { $('neg').checked = false; $('amount').dispatchEvent(new Event('input')); }
+    var seg = function (box, key, other) {
+      $(box).textContent = '';
+      all.forEach(function (p) {
+        var b = el('button', S[key] === p ? 'on' : '', nameOf(p)); b.type = 'button';
+        b.addEventListener('click', function () {
+          if (S[other] === p) S[other] = S[key];   // chọn trùng thì đổi chỗ hai người
+          S[key] = p; renderPeople();
+        });
+        $(box).appendChild(b);
+      });
+    };
+    seg('mvFrom', 'from', 'to'); seg('mvTo', 'to', 'from');
+    $('personHint').hidden = true;
+    $('mvHint').textContent = 'Không tính vào tổng chi, chỉ đổi số đã chi của ' + nameOf(S.from) + ' và ' + nameOf(S.to) + '.';
+    return true;
+  }
   function renderPeople() {
+    if (renderMove()) return;
     var card = payOf(S.pay).card;
     if (isMe()) { $('personHint').hidden = !card; $('personHint').textContent = 'Cũng ghi vào sổ ' + payOf(S.pay).label + ' để dư nợ đúng, nội dung chỉ ghi là "Cá nhân".'; return; }
     var box = $('people'); box.textContent = '';
@@ -625,8 +664,8 @@
       li.appendChild(el('div', 'bubble', c.icon));
       var mid = el('div', 'grow');
       mid.appendChild(el('div', 't1', r.desc || split(c.name).main));
-      var sub = el('div', 't2', r.date + ' · ' + split(c.name).main + (isMe() ? '' : ' · ' + (r.person || '–')));
-      if (r.pay) sub.appendChild(el('span', 'badge ' + r.pay.replace('/', ''), (r.pay === 'TM/CK' ? '' : '💳 ') + r.pay));
+      var sub = el('div', 't2', r.date + ' · ' + split(c.name).main + (isMe() ? '' : ' · ' + (r.to ? r.person + ' → ' + r.to : r.person || '–')));
+      if (r.pay && !r.to) sub.appendChild(el('span', 'badge ' + r.pay.replace('/', ''), (r.pay === 'TM/CK' ? '' : '💳 ') + r.pay));
       mid.appendChild(sub);
       li.appendChild(mid);
       var right = el('div', 'amt', fmt(r.amount));
@@ -657,7 +696,7 @@
     $('desc').addEventListener('change', function () {
       var v = $('desc').value.trim().toLowerCase();
       var hit = S.data.suggestions.filter(function (s) { return s.desc.toLowerCase() === v; })[0];
-      if (hit) { S.cat = hit.cat; renderCats(); }
+      if (hit && !isMove(S.cat)) { S.cat = hit.cat; renderCats(); }
     });
     document.querySelectorAll('[data-d]').forEach(function (b) {
       b.addEventListener('click', function () { setDate(isoOffset(Number(b.getAttribute('data-d')))); });
@@ -697,6 +736,7 @@
     if (!$('date').value) { msg('Chọn ngày', 'err'); return; }
     var e = { amount: amount, desc: $('desc').value, cat: S.cat, person: S.person, pay: S.pay,
               date: $('date').value, note: $('note').value, month: $('month').value };
+    if (isMove(S.cat)) { e.person = S.from; e.to = S.to; e.pay = 'TM/CK'; e.amount = Math.abs(amount); }
     if (S.edit && !S.sure && oldYear(S.edit)) { askSure('Khoản này thuộc năm ' + S.edit.year + '. Sửa sẽ làm đổi số của năm đó. Bấm lại để xác nhận.'); return; }
     S.busy = true; $('save').disabled = true; msg('Đang lưu…');
     if (S.edit) {
@@ -712,10 +752,10 @@
         S.busy = false; $('save').disabled = false; dropSure();
         S.data = d; S.added = d.added; S.sumStale = true; prefetchSummary();
         var c = catOf(e.cat);
-        msg('Đã lưu ' + fmt(amount) + 'đ · ' + split(c.name).main + (payOf(e.pay).card ? ' · đã ghi vào ' + payOf(e.pay).label : ''), 'ok');
+        msg('Đã lưu ' + fmt(amount) + 'đ · ' + split(c.name).main + (e.to ? ' · ' + nameOf(e.person) + ' → ' + nameOf(e.to) : '') + (payOf(e.pay).card ? ' · đã ghi vào ' + payOf(e.pay).label : ''), 'ok');
         $('amount').value = ''; $('preview').textContent = 'Gõ 50 = 50.000đ'; $('desc').value = ''; $('note').value = '';
         $('month').value = ''; $('neg').checked = false; S.cat = '';
-        renderCats(); renderData();
+        renderCats(); renderPeople(); renderData();
       }, saveFailed);
   }
 
@@ -724,7 +764,7 @@
   function resetForm() {
     $('amount').value = ''; $('amount').disabled = false; $('preview').textContent = 'Gõ 50 = 50.000đ';
     $('desc').value = ''; $('note').value = ''; $('month').value = ''; $('neg').checked = false;
-    S.cat = ''; S.pay = 'TM/CK'; S.person = localStorage.getItem('person') || 'T';
+    S.cat = ''; S.pay = 'TM/CK'; S.person = localStorage.getItem('person') || 'T'; S.from = 'M'; S.to = 'T';
     setDate(S.data.today);
     renderPays(); renderCats(); renderPeople();
   }
@@ -742,7 +782,7 @@
     $('month').value = r.month || '';
     if (r.note || r.month) $('formCard').querySelector('details').open = true;
     S.pay = payOf(r.pay) ? r.pay : 'TM/CK';
-    S.person = r.person || S.person;
+    if (r.to) { S.from = r.person; S.to = r.to; } else S.person = r.person || S.person;
     S.cat = r.cat;
     renderPays(); renderCats(); renderPeople();
     $('editWhat').textContent = (r.desc || split(catOf(r.cat).name).main) + ' · ' + r.date + (oldYear(r) ? '/' + r.iso.slice(0, 4) : '');
