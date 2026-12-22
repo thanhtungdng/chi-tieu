@@ -151,7 +151,7 @@
           border:1px solid var(--line); border-radius:10px; background:#fff; padding:6px 10px; font-size:16px; }
   .dbox::after { content:'📅'; font-size:15px; }
   .dbox input { position:absolute; inset:0; width:100%; height:100%; opacity:0; padding:0; border:0; }
-  .evhd { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+  .evhd { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center; margin-bottom:8px; }
   .evhd .lbl { margin:0; }
   .thr { display:flex; gap:4px; flex:none; }
   .thr button { white-space:nowrap; border:1px solid var(--line); background:#fff; border-radius:999px; padding:3px 9px; font:inherit; font-size:12.5px; color:var(--ink); }
@@ -1091,17 +1091,18 @@
     pc.appendChild(pg);
     body.appendChild(pc);
 
-    // Khoản chi lớn trong tháng (giống dòng 24 "Sự kiện trong tháng" ở sheet Báo cáo)
+    // Các khoản chi trong tháng. Máy chủ gia đình trước bản 7 chỉ trả khoản lớn, nên chưa có "Tất cả"
     if (S.sumMonth !== 0 && s.events) {
-      var thr = isMe() ? S.meMin || 0 : Number(localStorage.getItem('eventMin')) || s.eventMin || 500000;
+      var full = isMe() || s.eventsAll;
+      var thr = isMe() ? S.meMin || 0 : full ? Number(localStorage.getItem('evMin')) || 0 : Number(localStorage.getItem('eventMin')) || s.eventMin || 500000;
       var ev = (s.events[S.sumMonth - 1] || []).filter(function (x) { return !thr || x.amount > thr; });
       var ec = el('div', 'card');
       var eh = el('div', 'evhd');
-      eh.appendChild(el('div', 'lbl', isMe() ? 'Các khoản chi' : 'Khoản chi lớn'));
+      eh.appendChild(el('div', 'lbl', full ? 'Các khoản chi' : 'Khoản chi lớn'));
       var ch = el('div', 'thr');
-      (isMe() ? [0, 200000, 500000] : [200000, 500000, 1000000]).forEach(function (v) {
+      (full ? [0, 200000, 500000, 1000000] : [200000, 500000, 1000000]).forEach(function (v) {
         var b = el('button', thr === v ? 'on' : '', v ? '> ' + short(v).replace(' ', '') : 'Tất cả'); b.type = 'button';
-        b.addEventListener('click', function () { if (isMe()) S.meMin = v; else localStorage.setItem('eventMin', v); renderSummary(); });
+        b.addEventListener('click', function () { if (isMe()) S.meMin = v; else localStorage.setItem(full ? 'evMin' : 'eventMin', v); renderSummary(); });
         ch.appendChild(b);
       });
       eh.appendChild(ch); ec.appendChild(eh);
@@ -1111,13 +1112,14 @@
         var c = catOf(x.cat), li = el('li');
         li.appendChild(el('div', 'bubble', c.icon));
         var mid = el('div', 'grow');
-        mid.appendChild(el('div', 't1', x.desc));
-        mid.appendChild(el('div', 't2', x.date + ' · ' + split(c.name).main + (x.person ? ' · ' + x.person : '')));
-        if (isMe() && x.pay && x.pay !== 'TM/CK') mid.lastChild.appendChild(el('span', 'badge ' + x.pay, '💳 ' + x.pay));
+        mid.appendChild(el('div', 't1', x.desc || split(c.name).main));
+        mid.appendChild(el('div', 't2', (x.date ? x.date + ' · ' : '') + split(c.name).main + (x.person ? ' · ' + x.person : '')));
+        if (x.pay && x.pay !== 'TM/CK') mid.lastChild.appendChild(el('span', 'badge ' + x.pay, '💳 ' + x.pay));
         li.appendChild(mid);
         li.appendChild(el('div', 'amt', fmt(x.amount)));
         eu.appendChild(li);
       });
+      if (full && ev.length) ec.appendChild(el('div', 'hint', ev.length + ' khoản, cộng ' + fmt(ev.reduce(function (a, x) { return a + x.amount; }, 0)) + 'đ'));
       ec.appendChild(eu);
       body.appendChild(ec);
     }
