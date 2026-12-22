@@ -1356,7 +1356,7 @@
       ok.disabled = true; er.textContent = '';
       call('plan', { month: mi + 1, levels: val, hold: keys.filter(function (k) { return lock[k]; }), on: on }, function (d) {
         Object.assign(S.sum, d); S.bgEdit = false;
-        try { localStorage.setItem('sumCache', JSON.stringify(S.sum)); } catch (e) {}
+        if (!isMe()) try { localStorage.setItem('sumCache', JSON.stringify(S.sum)); } catch (e) {}
         renderSummary();
       }, function (e) { ok.disabled = false; er.textContent = 'Chưa lưu được: ' + e.message; });
     });
@@ -1372,7 +1372,7 @@
     no.addEventListener('click', function () { S.lvEdit = false; renderSummary(); });
     ok.addEventListener('click', function () {
       var n = Number(i.value.replace(/[^\d]/g, '')) || 0; if (n < 1000) n *= 1000; ok.disabled = true;
-      call('level', { level: n }, function (d) { s.budgets = d.budgets; S.lvEdit = false; renderSummary(); }, function (e) { ok.disabled = false; er.textContent = e.message; });
+      call('level', { level: n }, function (d) { Object.assign(S.sum, d); S.lvEdit = false; renderSummary(); }, function (e) { ok.disabled = false; er.textContent = e.message; });
     });
     ac.appendChild(no); ac.appendChild(ok); f.appendChild(ac); f.appendChild(er); return f;
   }
