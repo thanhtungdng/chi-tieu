@@ -319,6 +319,8 @@
   .cact .main { flex-grow:2; background:var(--acc); border-color:var(--acc); color:#fff; }
   .ctot { display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:13px; color:var(--mute); } .ctot b { font-size:17px; color:var(--ink); } .ctot + .hint { margin-top:2px; } .ctot ~ .lbl { margin-top:14px; }
   @media (max-width:350px) { .crd button { padding:10px 9px; } .crd b { font-size:17px; } .crd span { font-size:11.5px; } .cact { gap:6px; } .cact button { font-size:13px; padding:10px 4px; } }
+  .crd .kv { display:flex; justify-content:space-between; align-items:baseline; gap:4px; margin-top:3px; } .crd .kv b { margin:0; font-size:15px; letter-spacing:-.2px; } .crd .kv .red { color:var(--err); }
+  @media (max-width:365px) { .crd .kv b { font-size:13px; } .crd span { font-size:11px; letter-spacing:-.2px; } }
   .crd .nm em { font-style:normal; font-size:12px; color:var(--acc); } .crd .nm em.bad { color:var(--warn); }
   .ctot.t2t { margin-top:12px; } .dcb { width:100%; margin:10px 0 2px; padding:10px; border:1.5px solid var(--line); border-radius:12px; background:#fff; color:var(--acc); font:inherit; font-size:14px; font-weight:600; }
   .ud { display:flex; justify-content:space-between; align-items:baseline; width:100%; margin-top:12px; padding:11px 0 0; border:0; border-top:1px solid var(--line); background:none; font:inherit; font-size:14px; color:var(--ink); text-align:left; } .ud b { color:var(--acc); } .ud i { font-style:normal; font-size:11px; color:var(--mute); }
@@ -1741,11 +1743,16 @@
       var b = el('button', x === c ? 'on' : ''), due = dueOf(x), done = !x.error && x.due && !due; b.type = 'button'; b.setAttribute('aria-pressed', String(x === c));
       var nm = el('span', 'nm', x.label); b.appendChild(nm);
       if (x.bill && x.bill.bank !== null) { var same1 = x.bill.bank === x.bill.book; nm.appendChild(document.createTextNode(' ')); nm.appendChild(el('em', same1 ? '' : 'bad', same1 ? '✓ khớp' : 'lệch')); }
-      b.appendChild(el('b', done ? 'ok' : '', x.error ? 'Lỗi' : done ? '✓ Đã trả' : due ? fmt(x.due.left) : short(x.debt)));
+      var kv = function (k, v, cls) { var r = el('div', 'kv'); r.appendChild(el('span', null, k)); r.appendChild(el('b', cls, v)); b.appendChild(r); };
+      if (x.error) b.appendChild(el('b', '', 'Lỗi'));
+      else {
+        kv('Dư nợ', x.debt === null ? '–' : fmt(x.debt), '');
+        if (x.due) kv('Cần trả', done ? '✓ Đã trả' : fmt(x.due.left), done ? 'ok' : 'red');
+      }
       if (!x.error && x.limit > 0 && x.debt !== null) {
         var br = el('div', 'mini'), fl = el('span'); fl.style.width = Math.max(0, Math.min(100, x.debt / x.limit * 100)) + '%'; br.appendChild(fl); b.appendChild(br);
-        b.appendChild(el('span', null, 'Còn dùng ' + short(x.available)));
         b.appendChild(el('span', null, 'Hạn mức ' + fmt(x.limit)));
+        b.appendChild(el('span', null, 'Khả dụng ' + short(x.available)));
       }
       b.addEventListener('click', function () { S.cardSel = x.code; S.cd = S.cd && S.cd.kind === 'phi' ? newFee(x.code) : null; S.cardTerm = null; renderCards(); }); two.appendChild(b);
     });
