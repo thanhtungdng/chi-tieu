@@ -815,7 +815,7 @@
     $('personHint').textContent = 'Trả bằng thẻ nên tự ghi người chi là ' + S.data.cardPerson + '. Giao dịch cũng được ghi vào sheet ' + payOf(S.pay).label + '.';
   }
   /* Bản Code.gs mới nhất. Máy chủ từ bản 17 mới báo số bản; bản cũ hơn NEED vẫn chạy được, phần chưa có thì ẩn. */
-  var NEED = 22;
+  var NEED = 23;
   function renderVersion() {
     var v = S.data.version || 0, old = v < NEED;
     $('oldsv').hidden = !old;
@@ -1253,7 +1253,7 @@
     if (reloadLate && !saved) reloadAll();
     if (!b || warn) return;
     S.pend = saved ? b.row : null;   // dòng này mờ đi tới khi tải xong số mới
-    showTab('sum'); window.scrollTo(0, b.y);
+    showTab(b.tab || 'sum'); window.scrollTo(0, b.y);
   }
   function endEdit() {
     dropSure(); S.edit = null; S.back = null; S.delArm = false;
@@ -1754,7 +1754,7 @@
         b.appendChild(el('span', null, 'Hạn mức ' + fmt(x.limit)));
         b.appendChild(el('span', null, 'Khả dụng ' + short(x.available)));
       }
-      b.addEventListener('click', function () { S.cardSel = x.code; S.cd = S.cd && S.cd.kind === 'phi' ? newFee(x.code) : null; S.cardTerm = null; renderCards(); }); two.appendChild(b);
+      b.addEventListener('click', function () { S.cardSel = x.code; S.cd = S.cd && S.cd.kind === 'phi' && !S.cd.edit ? newFee(x.code) : null; S.cardTerm = null; renderCards(); }); two.appendChild(b);
     });
     top.appendChild(two); body.appendChild(top);
     if (!c) return;
@@ -1800,6 +1800,8 @@
       items.slice(0, n).forEach(function (x) {
         var li = el('li'), mid = el('div', 'grow'), kind = k.cards.filter(function (c) { return c.code === x.code; })[0].kind, amt = x.fee ? -x.amount : x.amount;
         li.appendChild(el('div', 'bubble', x.fee ? '🧾' : kind === 'back' ? '↩️' : '🎁')); mid.appendChild(el('div', 't1', x.desc)); mid.appendChild(el('div', 't2', x.code + (x.iso ? ' · ' + (at ? dm(x.iso) : day4(x.iso)) : '') + (x.fee || kind === 'back' ? '' : ' · voucher'))); li.appendChild(mid); li.appendChild(el('div', 'amt' + (amt > 0 ? ' in' : ''), money(amt))); ul.appendChild(li);
+        var ev = !x.fee && kind === 'voucher' && !isMe() ? findEvent(function (e) { return e.person === 'CH' && e.cat !== 'CT' && e.iso === x.iso && e.amount === x.amount && (e.desc || x.desc) === x.desc; }) : null;
+        if (ev) { li.className = 'tap'; li.addEventListener('click', function () { editFromSum(ev); S.back.tab = 'card'; }); }
       });
       top.appendChild(ul);
     }
@@ -1887,25 +1889,35 @@
     if (!bill) card.appendChild(el('div', 'lbl', 'Giao dịch gần đây'));
     if (!list.length) ul.appendChild(el('li', 'empty', bill ? 'Kỳ này chưa có giao dịch' : 'Chưa có giao dịch'));
     list.forEach(function (x) {
-      var li = el('li'), mid = el('div', 'grow'), amt = out = x.kind === 'buy' || x.kind === 'ho', amt = el('div', 'amt' + (out ? '' : ' in'), (out ? '' : '+') + fmt(x.amount));
+      var li = el('li', 'tap'), mid = el('div', 'grow'), out = x.kind === 'buy' || x.kind === 'ho', amt = el('div', 'amt' + (out ? '' : ' in'), (out ? '' : '+') + fmt(x.amount));
       li.appendChild(el('div', 'bubble', x.kind === 'pay' ? '✅' : x.kind === 'back' ? '↩️' : x.kind === 'ho' ? '🤝' : x.icon || '💳'));
       mid.appendChild(el('div', 't1', x.desc || (x.kind === 'buy' ? 'Không ghi nội dung' : 'Hoàn tiền'))); mid.appendChild(el('div', 't2', bill ? itemNote(c, x) : day4(x.iso))); li.appendChild(mid);
-      if (x.id) {
-        var u = el('button', 'undo', 'Xóa'); u.type = 'button';
-        u.addEventListener('click', function () {
-          if (u.textContent === 'Xóa') { u.textContent = 'Bấm lại để xóa'; return; }
-          u.disabled = true;
-          call('cardDel', { code: c.code, id: x.id }, function (d) { S.sum.cards = d.cards; if (d.perks) S.sum.perks = d.perks; if (x.kind === 'back') S.sumStale = true; keepSum(); renderCards(); if (x.kind === 'back') reloadAll(); }, function (e) { u.disabled = false; sumStatus(e.message, 'err'); });
-        });
-        amt.appendChild(el('br')); amt.appendChild(u);
-      }
+      li.addEventListener('click', function () { openItem(c, x, mid); });
       li.appendChild(amt); ul.appendChild(li);
     });
     card.appendChild(ul);
     if (from.length > 10) { var m = el('button', 'more', all ? 'Thu gọn' : bill ? 'Xem tất cả ' + from.length + ' giao dịch' : 'Xem ' + from.length + ' giao dịch gần nhất'); m.type = 'button'; m.addEventListener('click', function () { S.cardAll = all ? '' : key; renderCards(); }); card.appendChild(m); }
-    card.appendChild(el('div', 'hint', 'Sửa khoản chi ở tab Nhập hoặc Tổng hợp, sổ thẻ tự đổi theo.'));
+    card.appendChild(el('div', 'hint', 'Bấm vào một khoản để sửa hoặc xóa.'));
     return card;
   }
+  /** Bấm một khoản ở sổ thẻ: dòng app ghi riêng cho thẻ thì sửa ngay tại đây, khoản chi thì mở form sửa ở tab Nhập, còn lại chỉ rõ sửa ở đâu. */
+  function openItem(c, x, mid) {
+    var id = x.id || '', kind = id.indexOf('the-phi-') === 0 ? 'phi' : x.kind, ev;
+    if (id.indexOf('the-bu-') === 0) kind = 'bu';
+    // Hoàn tiền thẻ có phần ghi cho CH: máy chủ từ bản 23 mới cho biết khoản nào đã ghi
+    if (id && kind === 'back' && isBack(c.code) && x.ch === undefined) id = '';
+    if (id) {
+      S.cd = { code: c.code, kind: kind, edit: x, amount: fmt(x.amount), date: x.iso, rid: '', note: kind === 'ho' ? x.desc.replace(/^Chi hộ(: )?/, '') : kind === 'phi' ? x.desc : '', book: kind === 'back' && x.ch ? 'fam' : '' };
+      renderCards(); window.scrollTo(0, 0); return;
+    }
+    ev = (x.part === 'me') === isMe() && x.part ? findEvent(function (e) { return e.pay === c.code && e.iso === x.iso && e.amount === (x.kind === 'back' ? -x.amount : x.amount) && e.desc === (isMe() ? x.desc.replace(/^Cá nhân(: )?/, '') : x.desc); }) : null;
+    if (ev) { editFromSum(ev); S.back.tab = 'card'; return; }
+    var old = mid.querySelector('.over1'); if (old) { old.remove(); return; }
+    mid.appendChild(el('div', 'hint over1', x.part === 'me' && !isMe() ? 'Khoản Cá nhân: bấm Cá nhân ở đầu trang rồi mở lại tab Thẻ để sửa.' : x.part === 'fam' && isMe() ? 'Khoản Gia đình: bấm Gia đình ở đầu trang rồi mở lại tab Thẻ để sửa.' :
+      x.id ? 'Cần dán Code.gs bản 23 mới sửa được khoản hoàn tiền này.' : x.part ? 'Tìm khoản này ở tab Tổng hợp, năm ' + x.iso.slice(0, 4) + ', để sửa.' : 'Khoản này không nhập từ app. Sửa trong Google Sheet' + (x.row ? ', sheet thẻ ' + c.code + ', dòng ' + x.row : '') + '.'));
+  }
+  /** Khoản chi trong năm đang xem khớp điều kiện, null nếu không thấy. */
+  function findEvent(ok) { var hit = null; ((S.sum && S.sum.events) || []).some(function (m) { return m.some(function (e) { if (e.row && ok(e)) hit = e; return hit; }); }); return hit; }
   function itemNote(c, x) {
     return [dm(x.iso), x.part === 'fam' ? 'Gia đình' : x.part === 'me' && x.desc !== 'Cá nhân' ? 'Cá nhân' : '', x.t === 0 && x.iso <= c.bill.close ? 'chuyển từ kỳ trước' : x.t === -1 && x.iso > c.bill.close ? 'tính vào kỳ trước' : ''].filter(Boolean).join(' · ');
   }
@@ -1990,23 +2002,24 @@
     ac.appendChild(no); ac.appendChild(ok); card.appendChild(ac); card.appendChild(er); paint(); show(); return card;
   }
   function cardForm(c) {
-    var cd = S.cd, f = el('div', 'lvform'), i = el('input'), pv = el('div', 'hint'), dt = el('input'), er = el('div', 'hint over1'), fills = el('div', 'fills'), hint = el('div', 'hint');
+    if (S.cd.kind === 'bu') return lateForm(c);
+    var cd = S.cd, was0 = cd.edit, plus = cd.kind === 'ho' || cd.kind === 'phi', debt0 = c.debt + (was0 ? plus ? -was0.amount : was0.amount : 0), f = el('div', 'lvform'), i = el('input'), pv = el('div', 'hint'), dt = el('input'), er = el('div', 'hint over1'), fills = el('div', 'fills'), hint = el('div', 'hint');
     // Cùng cách gõ với màn Nhập: 50 là 50.000đ
     var num = function () { var n = Number(i.value.replace(/[^\d]/g, '')) || 0; return n < 1000 ? n * 1000 : n; };
     var after = function () {
       var n = num(); cd.amount = i.value; cd.rid = '';
-      pv.textContent = n ? '= ' + fmt(n) + 'đ. Dư nợ ' + (cd.kind === 'ho' || cd.kind === 'phi' ? 'thành ' + fmt(c.debt + n) : 'còn ' + fmt(c.debt - n)) + 'đ' : 'Gõ 50 = 50.000đ';
+      pv.textContent = n ? '= ' + fmt(n) + 'đ. Dư nợ ' + (plus ? 'thành ' + fmt(debt0 + n) : 'còn ' + fmt(debt0 - n)) + 'đ' : 'Gõ 50 = 50.000đ';
     };
     var paint = function () {
-      fills.hidden = cd.kind !== 'pay'; nt.hidden = cd.kind !== 'ho'; ft.hidden = cd.kind !== 'phi';
+      fills.hidden = cd.kind !== 'pay' || !!was0; nt.hidden = cd.kind !== 'ho'; ft.hidden = cd.kind !== 'phi';
       hint.textContent = cd.kind === 'phi' ? 'Phí cộng vào dư nợ thẻ để khớp sao kê, và trừ vào ưu đãi của thẻ.' : cd.kind === 'ho' ? 'Tính vào dư nợ thẻ, không tính vào chi tiêu Gia đình hay Cá nhân.' : cd.kind === 'pay' ? 'Chỉ giảm dư nợ thẻ, không tính vào chi tiêu.' : (isBack(c.code) ? '' : 'Dùng cho tiền thưởng, hoàn phí của thẻ: chỉ giảm dư nợ. ') + 'Nếu trả lại một món đã mua thì nhập ở tab Nhập, bấm chữ Hoàn tiền dưới ô số tiền, để tổng chi cũng giảm.';
     };
     var ft = el('div', 'seg');
     ['Phí SMS', 'Phí thường niên', 'Phí thẻ'].forEach(function (k) {
       var b = el('button', cd.note === k ? 'on' : '', k === 'Phí thẻ' ? 'Khác' : k.replace('Phí t', 'T').replace('Phí ', '')); b.type = 'button'; b.setAttribute('aria-pressed', String(cd.note === k));
-      b.addEventListener('click', function () { var n = k === 'Phí thẻ' ? 0 : lastFee(c.code, k); cd.note = k; cd.amount = n ? fmt(n) : ''; cd.rid = ''; renderCards(); }); ft.appendChild(b);
+      b.addEventListener('click', function () { var n = k === 'Phí thẻ' ? 0 : lastFee(c.code, k); cd.note = k; if (!was0) cd.amount = n ? fmt(n) : ''; cd.rid = ''; renderCards(); }); ft.appendChild(b);
     });
-    f.appendChild(el('b', null, { pay: 'Trả nợ ', back: 'Hoàn tiền ', ho: 'Chi hộ, ', phi: 'Phí ' }[cd.kind] + (cd.kind === 'phi' ? c.code : c.label))); ft.style.margin = '12px 0'; f.appendChild(ft); f.appendChild(el('div', 'lbl', 'Số tiền')); i.inputMode = 'numeric'; i.placeholder = '0'; i.value = cd.amount; i.setAttribute('aria-label', 'Số tiền'); f.appendChild(i); f.appendChild(pv);
+    f.appendChild(el('b', null, (was0 ? 'Sửa: ' : '') + { pay: 'Trả nợ ', back: 'Hoàn tiền ', ho: 'Chi hộ, ', phi: 'Phí ' }[cd.kind] + (cd.kind === 'phi' ? c.code : c.label))); ft.style.margin = '12px 0'; f.appendChild(ft); f.appendChild(el('div', 'lbl', 'Số tiền')); i.inputMode = 'numeric'; i.placeholder = '0'; i.value = cd.amount; i.setAttribute('aria-label', 'Số tiền'); f.appendChild(i); f.appendChild(pv);
     i.addEventListener('input', function () { var d = i.value.replace(/[^\d]/g, ''); i.value = d ? fmt(Number(d)) : ''; after(); });
     var was = c.bill && c.due ? c.due.left : c.debt - (c.spent || 0);
     [['Hết kỳ trước', was], ['Toàn bộ', c.debt]].forEach(function (k, n) {
@@ -2020,15 +2033,51 @@
     dt.addEventListener('change', function () { cd.date = dt.value; cd.rid = ''; }); var db = el('label', 'dbox'), dx = el('span'), day = function () { dx.textContent = dt.value ? dt.value.slice(8, 10) + '/' + dt.value.slice(5, 7) + '/' + dt.value.slice(0, 4) : 'Chọn ngày'; }; day(); dt.addEventListener('change', day);
     db.appendChild(dx); db.appendChild(dt); f.appendChild(db); if (cd.kind === 'phi') { var fb = feeBooks(cd, function () { cd.rid = ''; renderCards(); }); fb.style.paddingTop = '16px'; f.appendChild(fb); ok.textContent = 'Lưu'; }
     if (cd.kind === 'back' && isBack(c.code)) { var bb = backBook(cd); bb.style.paddingTop = '16px'; f.appendChild(bb); ok.textContent = 'Lưu'; } f.appendChild(hint);
+    if (was0) {
+      ok.textContent = 'Cập nhật';
+      if (c.bill && was0.t !== (was0.iso > c.bill.close ? 0 : -1)) f.appendChild(el('div', 'hint over1', 'Khoản này đã được chuyển kỳ khi đối chiếu. Sửa xong, kỳ sẽ tính lại theo ngày.'));
+    }
     no.addEventListener('click', function () { S.cd = null; renderCards(); });
     ok.addEventListener('click', function () {
       if (!num()) { er.textContent = 'Nhập số tiền'; return; }
       if (cd.kind === 'ho' && !cd.note.trim()) { er.textContent = 'Ghi hộ ai, việc gì'; ni.focus(); return; }
       if (!cd.rid) { S.rid = ''; cd.rid = rid(); S.rid = ''; }
       ok.disabled = true; er.textContent = '';
-      call('card', { entry: { code: c.code, kind: cd.kind, amount: num(), date: dt.value, note: cd.kind === 'ho' || cd.kind === 'phi' ? cd.note.trim() : '', book: cd.book, rid: cd.rid } }, function (d) { S.sum.cards = d.cards; if (d.perks) S.sum.perks = d.perks; S.cd = null; if (cd.book) S.sumStale = true; keepSum(); renderCards(); window.scrollTo(0, 0); if (cd.book) reloadAll(); }, function (e) { ok.disabled = false; er.textContent = e.message; });
+      // Sửa: ghi khoản mới trước rồi mới xóa khoản cũ, mạng rớt giữa chừng thì không mất khoản nào
+      if (was0) {
+        var moved = cd.book || (cd.kind === 'back' && was0.ch);
+        var drop = function () {
+          i.disabled = dt.disabled = ni.disabled = cd.added = true;
+          call('cardDel', { code: c.code, id: was0.id }, function (d) { cardSaved(d, moved); }, function (e) { ok.disabled = false; er.textContent = 'Đã ghi khoản mới nhưng chưa xóa được khoản cũ (' + e.message + '). Bấm Cập nhật lần nữa.'; });
+        };
+        if (cd.added) drop();
+        else call('card', { entry: { code: c.code, kind: cd.kind, amount: num(), date: dt.value, note: cd.kind === 'ho' || cd.kind === 'phi' ? cd.note.trim() : '', book: cd.book, rid: cd.rid } }, drop, function (e) { ok.disabled = false; er.textContent = e.message; });
+        return;
+      }
+      call('card', { entry: { code: c.code, kind: cd.kind, amount: num(), date: dt.value, note: cd.kind === 'ho' || cd.kind === 'phi' ? cd.note.trim() : '', book: cd.book, rid: cd.rid } }, function (d) { cardSaved(d, cd.book); }, function (e) { ok.disabled = false; er.textContent = e.message; });
     });
-    ok.disabled = feeLocked(cd); ac.appendChild(no); ac.appendChild(ok); f.appendChild(ac); f.appendChild(er); paint(); after(); return f;
+    ok.disabled = feeLocked(cd); ac.appendChild(no); ac.appendChild(ok); f.appendChild(ac); if (was0) f.appendChild(delRow(c, was0, er)); f.appendChild(er); paint(); after(); return f;
+  }
+
+  function cardSaved(d, moved) {
+    S.sum.cards = d.cards; if (d.perks) S.sum.perks = d.perks; S.cd = null; if (moved) S.sumStale = true;
+    keepSum(); renderCards(); window.scrollTo(0, 0); if (moved) reloadAll();
+  }
+  /** Nút xóa một dòng app ghi ở sổ thẻ, bấm hai lần mới xóa. */
+  function delRow(c, x, er) {
+    var w = el('div', 'actions'), b = el('button', 'del', 'Xóa khoản này'); b.type = 'button'; w.style.marginTop = '8px'; w.appendChild(b);
+    b.addEventListener('click', function () {
+      if (b.textContent === 'Xóa khoản này') { b.textContent = 'Bấm lại để xóa'; b.className = 'del confirm'; return; }
+      b.disabled = true;
+      call('cardDel', { code: c.code, id: x.id }, function (d) { cardSaved(d, x.kind === 'back'); }, function (e) { b.disabled = false; er.textContent = e.message; });
+    });
+    return w;
+  }
+  /** Khoản thêm lúc đối chiếu sao kê: chỉ xóa được, thêm lại ở màn đối chiếu để giữ đúng kỳ. */
+  function lateForm(c) {
+    var x = S.cd.edit, f = el('div', 'lvform'), er = el('div', 'hint over1'), w = delRow(c, x, er), no = el('button', null, 'Đóng'); no.type = 'button';
+    f.appendChild(el('b', null, x.desc + ' · ' + fmt(x.amount) + 'đ')); f.appendChild(el('div', 'hint', 'Khoản thêm lúc đối chiếu sao kê, ngày ' + day4(x.iso) + '. Muốn sửa thì xóa ở đây, rồi thêm lại ở màn đối chiếu.'));
+    no.addEventListener('click', function () { S.cd = null; renderCards(); }); w.insertBefore(no, w.firstChild); f.appendChild(w); f.appendChild(er); return f;
   }
 
   function levelForm(s) {
