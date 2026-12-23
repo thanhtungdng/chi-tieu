@@ -140,6 +140,10 @@
   .setup button { width:100%; margin-top:14px; font:inherit; font-size:17px; font-weight:700; padding:14px; border:0; border-radius:14px; background:var(--acc); color:#fff; }
   .setup button:disabled { opacity:.55; }
   .setup .err { color:var(--err); font-size:14px; text-align:center; min-height:20px; margin-top:10px; }
+  .oldsv { background:#fff4e5; color:#8a4b08; border-radius:12px; padding:10px 12px; margin-bottom:12px; font-size:14px; }
+  .oldsv.news { background:var(--acc-soft); color:var(--acc); }
+  .ver { color:var(--mute); font-size:12.5px; margin-top:4px; }
+  #msg .fix { display:block; width:100%; margin-top:10px; padding:13px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); font:inherit; font-weight:600; }
   .foot { text-align:center; margin:4px 0 12px; }
   .foot button { border:0; background:none; color:var(--mute); font:inherit; font-size:13px; text-decoration:underline; padding:6px; }
   .sumstatus { text-align:center; font-size:12px; color:var(--mute); margin:-4px 0 8px; }
@@ -338,6 +342,7 @@
 
   <!-- ================= TAB NHẬP ================= -->
   <section id="tab-add" hidden>
+    <div class="oldsv news" id="news" hidden></div>
     <div class="card" id="formCard">
       <div class="editbar" id="editbar" hidden><span>Đang sửa: <b id="editWhat"></b></span><button type="button" id="editCancel">Hủy</button></div>
       <div class="drow" id="dateRow"><span class="dl">Ngày</span>
@@ -417,9 +422,10 @@
   <!-- ================= TAB TỔNG HỢP ================= -->
   <section id="tab-sum" hidden>
     <div class="sumstatus" id="sumStatus" hidden></div>
+    <div class="oldsv" id="oldsv" hidden></div>
     <div class="months" id="months"></div>
     <div id="sumBody"><div class="loading">Đang tải…</div></div>
-    <div class="foot"><button type="button" id="resetKey">Đổi mã bí mật / link API</button><button type="button" id="lockNow" hidden>Khóa phần cá nhân ngay</button></div>
+    <div class="foot"><button type="button" id="resetKey">Đổi mã bí mật / link API</button><button type="button" id="lockNow" hidden>Khóa phần cá nhân ngay</button><div class="ver" id="ver"></div></div>
   </section>
 
   <!-- ================= TAB BÁO CÁO ================= -->
@@ -511,7 +517,7 @@
       clearTimeout(timer);
       var m = err && err.name === 'AbortError' ? 'Quá thời gian chờ, kiểm tra mạng rồi thử lại.'
             : (err && /fetch|network|load failed/i.test(err.message) ? 'Không kết nối được tới Google. Kiểm tra mạng hoặc link API.' : (err.message || String(err)));
-      fail(new Error(m));
+      var er = new Error(m); er.unsure = true; fail(er);
     });
   }
 
@@ -546,7 +552,7 @@
     if (S.data && built && $('lock').hidden) endEdit();
     KEYS.forEach(function (k) { kept[S.book][k] = S[k]; S[k] = kept[b][k]; });
     ['sumBody', 'repBody', 'editWhat', 'recent', 'sugg'].forEach(function (id) { $(id).textContent = ''; });   // không để số của sổ trước nằm lại trên trang
-    S.book = b; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.lvEdit = false; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
+    S.book = b; S.rid = ''; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.lvEdit = false; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
     if (S.sumMonth === undefined) S.sumMonth = null;
     if (!S.hist) S.hist = {};
     document.body.className = b === 'me' ? 'me' : '';
@@ -702,8 +708,16 @@
     $('personHint').hidden = !card;
     $('personHint').textContent = 'Trả bằng thẻ nên tự ghi người chi là ' + S.data.cardPerson + '. Giao dịch cũng được ghi vào sheet ' + payOf(S.pay).label + '.';
   }
+  /* Bản Code.gs mà giao diện này cần. Máy chủ từ bản 17 mới báo số bản. */
+  var NEED = 17;
+  function renderVersion() {
+    var v = S.data.version || 0, old = v < NEED;
+    $('oldsv').hidden = !old;
+    $('oldsv').textContent = old ? 'Máy chủ đang chạy ' + (v ? 'bản ' + v : 'bản 16 trở về trước') + ', cần bản ' + NEED + '. Dán Code.gs mới rồi triển khai phiên bản mới.' : '';
+    $('ver').textContent = v ? 'Máy chủ bản ' + v + (old ? '' : ' · mới nhất') : 'Máy chủ: bản 16 trở về trước';
+  }
   function renderData() {
-    var d = S.data;
+    var d = S.data; renderVersion();
     renderTitle();
     var dl = $('sugg'); dl.textContent = '';
     d.suggestions.forEach(function (s) { var o = el('option'); o.value = s.desc; dl.appendChild(o); });
@@ -741,7 +755,7 @@
   function buildAdd() {
     for (var m = 1; m <= 12; m++) { var o = el('option', null, 'Tháng ' + m); o.value = m; $('month').appendChild(o); }
     $('amount').addEventListener('input', function () {
-      var n = parseAmount(); $('preview').textContent = n ? '= ' + fmt(n) + ' đ' : 'Gõ 50 = 50.000đ';
+      var n = parseAmount(); $('preview').textContent = n ? '= ' + fmt(n) + ' đ' : 'Gõ 50 = 50.000đ'; dropSure();
       if (S.edit && S.edit.kind) meterCalc(false);
     });
     $('neg').addEventListener('change', function () { $('amount').dispatchEvent(new Event('input')); });
@@ -776,15 +790,28 @@
     S.sure = true; msg(text, 'warn');
     $('save').textContent = S.edit ? 'Xác nhận sửa' : 'Xác nhận lưu'; $('save').className = 'confirm';
   }
+  /** Số tiền nhỏ bất thường, thường do gõ thiếu số 0: hỏi lại, kèm nút sửa nhanh thành nghìn đồng. */
+  function askSmall(n) {
+    var a = Math.abs(n), b = el('button', 'fix', 'Sửa thành ' + fmt(a * 1000) + 'đ'); b.type = 'button';
+    msg('Số tiền chỉ là ' + fmt(a) + 'đ, có đúng không?', 'warn'); $('msg').appendChild(b);
+    b.addEventListener('click', function () { $('amount').value = String(a * 1000); $('amount').dispatchEvent(new Event('input')); });
+    S.small = a; $('save').textContent = 'Đúng, lưu ' + fmt(a) + 'đ'; $('save').className = 'confirm';
+  }
+  function isSmall(n) { n = Math.abs(n); return n >= 1000 && n < 5000 && S.small !== n && !(S.edit && Math.abs(S.edit.amount) === n); }
+  /** Mã của lần nhập này: giữ nguyên tới khi lưu xong, nên bấm Lưu lại sau khi mạng chậm thì máy chủ không ghi thêm. */
+  function rid() {
+    if (!S.rid) S.rid = Date.now().toString(36) + Array.from(crypto.getRandomValues(new Uint8Array(8)), function (x) { return (x % 36).toString(36); }).join('');
+    return S.rid;
+  }
   function saveText() { return S.edit.kind ? 'Lưu ' + S.edit.desc.toLowerCase() + ' tháng ' + S.edit.m : 'Cập nhật'; }
   function dropSure() {
-    if (!S.sure) return;
-    S.sure = false; $('save').className = ''; msg('');
+    if (!S.sure && !S.small) return;
+    S.sure = false; S.small = 0; $('save').className = ''; msg('');
     $('save').textContent = S.edit ? saveText() : isMe() ? 'Lưu vào Cá nhân' : 'Lưu vào Gia đình';
   }
   function saveFailed(err) {
     S.busy = false; $('save').disabled = false;
-    if (err.confirm) askSure(err.message); else msg(err.message || String(err), 'err');
+    if (err.confirm) askSure(err.message); else if (err.unsure && !S.edit && S.data.version >= 17) msg('Mạng chậm nên chưa rõ đã lưu chưa. Bấm Lưu lại, app sẽ không ghi trùng.', 'warn'); else msg(err.message || String(err), 'err');
   }
 
   /* ---------------- Khoản cố định: phí quản lý, gửi xe, điện, nước ----------------
@@ -912,6 +939,7 @@
     if (!amount) { msg('Nhập số tiền', 'err'); $('amount').focus(); return; }
     if (!S.cat) { msg('Chọn phân loại', 'err'); return; }
     if (!$('date').value) { msg('Chọn ngày', 'err'); return; }
+    if (isSmall(amount)) { askSmall(amount); return; }
     var e = { amount: amount, desc: $('desc').value, cat: S.cat, person: S.person, pay: S.pay,
               date: $('date').value, note: $('note').value, month: $('month').value };
     if (isMove(S.cat)) { e.person = S.from; e.to = S.to; e.pay = 'TM/CK'; e.amount = Math.abs(amount); }
@@ -926,11 +954,13 @@
         }, saveFailed);
       return;
     }
+    e.rid = rid();
     call('add', { entry: e, confirm: !!S.sure }, function (d) {
-        S.busy = false; $('save').disabled = false; dropSure();
+        S.busy = false; S.rid = ''; $('save').disabled = false; dropSure();
         S.data = d; S.added = d.added; S.sumStale = true; prefetchSummary();
         var c = catOf(e.cat);
-        msg('Đã lưu ' + fmt(amount) + 'đ · ' + split(c.name).main + (e.to ? ' · ' + nameOf(e.person) + ' → ' + nameOf(e.to) : '') + (payOf(e.pay).card ? ' · đã ghi vào ' + payOf(e.pay).label : ''), 'ok');
+        if (d.added.again && !d.added.same) msg('Lần bấm trước đã lưu rồi, nên thay đổi vừa rồi chưa được ghi. Bấm vào khoản đó ở Gần đây để sửa.', 'warn');
+        else msg('Đã lưu ' + fmt(amount) + 'đ · ' + split(c.name).main + (e.to ? ' · ' + nameOf(e.person) + ' → ' + nameOf(e.to) : '') + (payOf(e.pay).card ? ' · đã ghi vào ' + payOf(e.pay).label : ''), 'ok');
         $('amount').value = ''; $('preview').textContent = 'Gõ 50 = 50.000đ'; $('desc').value = ''; $('note').value = '';
         $('month').value = ''; $('neg').checked = false; S.cat = '';
         renderCats(); renderPeople(); renderData();
@@ -1417,12 +1447,21 @@
     card.appendChild(ul);
     return card;
   }
+  /** [1,2,3,12] -> "T1–T3, T12" */
+  function monthList(ms) {
+    var out = [];
+    ms.forEach(function (m) { var l = out[out.length - 1]; if (l && l[1] === m - 1) l[1] = m; else out.push([m, m]); });
+    return out.map(function (x) { return 'T' + x[0] + (x[1] > x[0] ? '–T' + x[1] : ''); }).join(', ');
+  }
   function renderSummary() {
     var s = viewSum(), body = $('sumBody'); body.textContent = '';
     if (!s) { body.appendChild(el('div', 'loading', 'Đang tải năm ' + S.viewYear + '…')); return; }
     var cats = s.categories.map(function (c) { return { c: c, v: pick(c.months) }; });
     var total = cats.reduce(function (a, x) { return a + x.v; }, 0);
     var budget = pick(s.budgets);
+    // Cả năm mà chỉ một số tháng có dự chi: chỉ so chi của đúng các tháng đó
+    var withB = s.budgets.map(function (b, i) { return b > 0 ? i + 1 : 0; }).filter(Boolean), part = S.sumMonth === 0 && withB.length > 0 && withB.length < 12;
+    var spent = part ? cats.reduce(function (a, x) { return a + withB.reduce(function (t, m) { return t + (x.c.months[m - 1] || 0); }, 0); }, 0) : total;
 
     var both = isMe() && s.fam;
     if (both) body.appendChild(bothCard(s));
@@ -1436,14 +1475,15 @@
       lv.addEventListener('click', function () { S.lvEdit = !S.lvEdit; renderSummary(); }); hero.querySelector('.lbl').appendChild(lv);
     }
     if (budget) {
-      var pct = total / budget * 100, over = total > budget;
-      hero.appendChild(el('div', 'of', 'Dự chi ' + fmt(budget) + 'đ'));
+      var pct = spent / budget * 100, over = spent > budget;
+      hero.appendChild(el('div', 'of', (part ? 'Riêng ' + monthList(withB) + ': đã chi ' + fmt(spent) + 'đ, dự chi ' : 'Dự chi ') + fmt(budget) + 'đ'));
       var bar = el('div', 'bar' + (over ? ' over' : '')), fill = el('span');
       fill.style.width = Math.min(100, Math.max(0, pct)) + '%'; bar.appendChild(fill); hero.appendChild(bar);
       var st = el('div', 'st');
       st.appendChild(el('span', null, Math.round(pct) + '% dự chi'));
-      st.appendChild(el('span', over ? 'over' : null, over ? 'Vượt ' + fmt(total - budget) + 'đ' : 'Còn ' + fmt(budget - total) + 'đ'));
+      st.appendChild(el('span', over ? 'over' : null, over ? 'Vượt ' + fmt(spent - budget) + 'đ' : 'Còn ' + fmt(budget - spent) + 'đ'));
       hero.appendChild(st);
+      if (part) hero.appendChild(el('div', 'hint', 'Các tháng khác chưa đặt dự chi nên không so.'));
       var dl = daysLeft();
       if (isMe() && dl > 0 && !over) hero.appendChild(el('div', 'hint', 'Còn ' + dl + ' ngày, khoảng ' + short((budget - total) / dl) + '/ngày'));
     }
@@ -1645,7 +1685,7 @@
     // Trung bình chỉ tính các tháng đã qua trọn vẹn, để tháng đang chi dở không kéo số xuống
     var done = rows.filter(function (r) { return r.m < run; });
     var mean = function (k) { return done.length ? done.reduce(function (a, r) { return a + r[k]; }, 0) / done.length : null; };
-    var avg = mean('v'), avgB = mean('budget'), nOver = rows.filter(function (r) { return r.over; }).length;
+    var avg = mean('v'), planned = done.filter(function (r) { return r.budget > 0; }), avgB = planned.length ? planned.reduce(function (a, r) { return a + r.budget; }, 0) / planned.length : null, nOver = rows.filter(function (r) { return r.over; }).length;
     var st = el('div', 'rstat');
     [['Chi TB tháng', avg === null ? '–' : tr1(avg) + ' tr'], ['Dự chi TB', avgB === null ? '–' : tr1(avgB) + ' tr'],
      ['Vượt dự chi', nOver + ' tháng', nOver ? 'over' : '']].forEach(function (k) {
@@ -2107,6 +2147,9 @@
       $('setup').hidden = true; $('loading').hidden = true; $('nav').hidden = false; $('bookbar').hidden = !d.me;   // máy chủ bản cũ chưa có sổ Cá nhân
       showTab('add');
       if (built) { endEdit(); renderData(); } else { built = true; buildAdd(); }
+      $('news').hidden = !d.opened;
+      if (d.opened) $('news').textContent = 'Đã tạo sẵn ' + d.opened.n + ' khoản cố định và dự chi năm ' + d.opened.year + ' theo năm trước.' +
+        (d.opened.tet ? ' Tết ' + d.opened.year + ' rơi vào tháng ' + d.opened.tet + ', nên xem lại dự chi T1 và T2.' : '');
       prefetchSummary(300);
     }, function (err) {
       $('loading').textContent = 'Lỗi: ' + (err.message || err);
