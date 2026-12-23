@@ -79,6 +79,8 @@
   .badge.VPB { background:#f1e8ff; color:#7a3fd1; }
   ul.list li.tap { cursor:pointer; }
   ul.list li.pend { opacity:.5; }
+  .qst { display:inline-block; margin-left:4px; font-size:11px; font-weight:700; color:var(--warn); } .qst.bad { color:var(--err); }
+  .qact { display:flex; gap:6px; margin-top:4px; } .qact .undo { margin-top:0; }
   ul.list li.editing { background:var(--acc-soft); margin:0 -8px; padding-left:8px; padding-right:8px; border-radius:10px; }
   .editbar { display:flex; justify-content:space-between; align-items:center; gap:8px; background:#fff7e6; color:#8a5300;
              border-radius:10px; padding:8px 10px; font-size:13px; margin-bottom:12px; }
@@ -317,7 +319,8 @@
   nav button .i.has { filter:none; opacity:1; }
   .todo { display:flex; justify-content:space-between; gap:10px; width:100%; margin-bottom:12px; padding:11px 14px; border:0; border-radius:12px; background:#fff7e6; color:#8a5300; font:inherit; font-size:14px; font-weight:600; text-align:left; }
   /* Nổi phía trên thanh tab nên không đẩy form lên xuống khi hiện và tắt */
-  .fresh { position:fixed; z-index:6; left:50%; transform:translateX(-50%); bottom:calc(78px + env(safe-area-inset-bottom)); width:max-content; max-width:calc(100% - 32px); padding:7px 14px; border-radius:18px; background:#18202b; color:#fff; font-size:13px; text-align:center; pointer-events:none; } .fresh.err { pointer-events:auto; } .fresh button { border:0; background:none; color:#7fe0d0; font:inherit; font-weight:700; padding:2px 4px 2px 8px; }
+  .pills { position:fixed; z-index:6; left:16px; right:16px; bottom:calc(78px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; }
+  .fresh { max-width:100%; padding:7px 14px; border-radius:18px; background:#18202b; color:#fff; font-size:13px; text-align:center; pointer-events:none; } .fresh.err { pointer-events:auto; } .fresh button { border:0; background:none; color:#7fe0d0; font:inherit; font-weight:700; padding:2px 4px 2px 8px; }
   /* Tổng hai phần: cá nhân + gia đình do mình trả */
   :root { --me:#8a5a00; --fam:#0f7b6c; }
   .both .split { display:flex; gap:2px; height:14px; border-radius:7px; overflow:hidden; margin:12px 0 10px; }
@@ -368,7 +371,6 @@
   <!-- ================= TAB NHẬP ================= -->
   <section id="tab-add" hidden>
     <div class="oldsv news" id="news" hidden></div>
-    <div class="fresh" id="fresh" hidden></div>
     <div class="card" id="formCard">
       <div class="editbar" id="editbar" hidden><span>Đang sửa: <b id="editWhat"></b></span><button type="button" id="editCancel">Hủy</button></div>
       <div class="drow" id="dateRow"><span class="dl">Ngày</span>
@@ -466,6 +468,9 @@
   </section>
 </main>
 
+<!-- Nổi phía trên thanh tab, ở mọi tab: khoản đang chờ gửi, và tình trạng tải dữ liệu -->
+<div class="pills"><div class="fresh" id="qpill" role="status" hidden></div><div class="fresh" id="fresh" hidden></div></div>
+
 <nav id="nav" hidden>
   <button type="button" data-tab="add" class="on"><span class="i">✏️</span>Nhập</button>
   <button type="button" data-tab="sum"><span class="i">📊</span>Tổng hợp</button>
@@ -516,6 +521,7 @@
   var apiUrl = function () { return CONF_URL || localStorage.getItem('apiUrl') || ''; };
   var apiKey = function () { return localStorage.getItem('apiKey') || ''; };
   /* Sổ đang xem: 'fam' hoặc 'me'. Số cá nhân chỉ giữ trong bộ nhớ, không lưu lên máy. */
+  var writes = 0, writeNo = 0;   // số lượt ghi (ngoài hàng chờ) đang chạy, và tổng số lượt đã bắt đầu
   S.book = 'fam'; var pin = '', epoch = 0, kept = { fam: {}, me: {} };
   function isMe() { return S.book === 'me'; }
   /* Mã riêng nhớ trên máy (nếu chọn): máy này không phải nhập lại, máy khác vẫn phải nhập. */
@@ -523,7 +529,11 @@
   function forgetPin() { localStorage.removeItem('mePin'); }
   function call(action, args, ok0, fail0, bg) {
     // Đổi sổ hoặc khóa trong lúc chờ thì bỏ kết quả về trễ, để số của hai sổ không lẫn nhau
-    var me = bg ? bg === 'me' : isMe(), ep = epoch, same = function (f) { return function (x) { if (epoch === ep) f(x); }; }, ok = same(ok0), fail = same(fail0);
+    // Riêng hàng chờ (bg 'queue') luôn nhận kết quả, và luôn là của Gia đình
+    var q = bg === 'queue', me = bg ? bg === 'me' : isMe(), ep = epoch, write = !q && /^(add|update|delete|fixed)$/.test(action);
+    var open = write, settle = function () { if (!open) return; open = false; writes--; if (!writes) setTimeout(afterWrite, 0); };
+    var same = function (f) { return function (x) { settle(); if (q || epoch === ep) f(x); }; }, ok = same(ok0), fail = same(fail0);
+    if (write) { writes++; writeNo++; }
     var ctl = window.AbortController ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 60000);
     fetch(apiUrl(), {
@@ -538,7 +548,8 @@
     }).then(function (res) {
       clearTimeout(timer);
       if (res && res.ok) return ok(res.data);
-      if (epoch !== ep) return;
+      if (q) { var qe = new Error((res && res.error) || 'Lỗi không rõ'); qe.auth = !!(res && res.auth); fail(qe); return; }
+      settle(); if (epoch !== ep) return;
       if (bg) { if (res && res.pin && /^Sai/.test(res.error)) forgetPin(); fail(new Error((res && res.error) || 'Lỗi không rõ')); return; }
       if (res && res.pin) { S.busy = false; $('save').disabled = $('delBtn').disabled = false; 
         if (/^Sai/.test(res.error)) forgetPin();   // mã đã đổi trong file; đang bị khóa tạm thì vẫn giữ mã đã nhớ
@@ -669,10 +680,11 @@
     $('tab-sum').hidden = t !== 'sum';
     $('tab-rep').hidden = t !== 'rep';
     $('tab-card').hidden = t !== 'card'; showBar();
-    renderTitle();
+    renderTitle(); if (S.data) qShow();
     if (t !== 'add') { if (S.sumStale) loadSummary(); else showSummary(); }
     if ((t === 'sum' || t === 'rep') && !isNow()) loadOld();
     window.scrollTo(0, 0);
+    if (reloadLate) reloadAll();
   }
 
   /* ---------------- Nhập ---------------- */
@@ -769,7 +781,7 @@
   function renderPeople() {
     if (renderMove()) return;
     var card = payOf(S.pay).card;
-    if (isMe()) { $('personHint').hidden = !card; $('personHint').textContent = 'Cũng ghi vào sổ ' + payOf(S.pay).label + ' để dư nợ đúng, nội dung chỉ ghi là "Cá nhân".'; return; }
+    if (isMe()) { $('personHint').hidden = !card; $('personHint').textContent = 'Cũng ghi vào sổ ' + payOf(S.pay).label + ' để dư nợ đúng, nội dung ghi là "Cá nhân' + ((S.data.version || 0) < 20 ? '".' : ': …".'); return; }
     var box = $('people'); box.textContent = '';
     S.data.people.forEach(function (p) {
       var on = card ? p === S.data.cardPerson : S.person === p;
@@ -781,13 +793,13 @@
     $('personHint').hidden = !card;
     $('personHint').textContent = 'Trả bằng thẻ nên tự ghi người chi là ' + S.data.cardPerson + '. Giao dịch cũng được ghi vào sheet ' + payOf(S.pay).label + '.';
   }
-  /* Bản Code.gs mà giao diện này cần. Máy chủ từ bản 17 mới báo số bản. */
-  var NEED = 18;
+  /* Bản Code.gs mới nhất. Máy chủ từ bản 17 mới báo số bản; bản cũ hơn NEED vẫn chạy được, phần chưa có thì ẩn. */
+  var NEED = 20;
   function renderVersion() {
     var v = S.data.version || 0, old = v < NEED;
     $('oldsv').hidden = !old;
     document.querySelector('[data-tab=card]').hidden = v < 18;
-    $('oldsv').textContent = old ? 'Máy chủ đang chạy ' + (v ? 'bản ' + v : 'bản 16 trở về trước') + ', cần bản ' + NEED + '. Dán Code.gs mới rồi triển khai phiên bản mới.' : '';
+    $('oldsv').textContent = old ? 'Máy chủ đang chạy ' + (v ? 'bản ' + v : 'bản 16 trở về trước') + ', đã có bản ' + NEED + '. Dán Code.gs mới rồi triển khai phiên bản mới.' : '';
     $('ver').textContent = v ? 'Máy chủ bản ' + v + (old ? '' : ' · mới nhất') : 'Máy chủ: bản 16 trở về trước';
   }
   function renderData() {
@@ -815,13 +827,17 @@
       li.addEventListener('click', function () { startEdit(r); });
       ul.appendChild(li);
     });
+    qShow();
   }
   function setDate(iso) {
     dropSure();
     $('date').value = iso;
     $('dateTxt').textContent = iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : 'Chọn ngày';
+    markDay();
+  }
+  function markDay() {
     document.querySelectorAll('[data-d]').forEach(function (b) {
-      b.className = isoOffset(Number(b.getAttribute('data-d'))) === iso ? 'on' : '';
+      b.className = isoOffset(Number(b.getAttribute('data-d'))) === $('date').value ? 'on' : '';
     });
   }
   function buildAdd() {
@@ -1022,7 +1038,7 @@
   }
 
   function save() {
-    if (S.busy) return;
+    if (S.busy || (Date.now() - savedAt < 700 && !$('amount').value)) return;   // chạm đúp nút Lưu
     if (!S.edit && toMeter()) return;
     if (S.edit && S.edit.kind) { saveFixed(); return; }
     var amount = parseAmount();
@@ -1034,6 +1050,10 @@
               date: $('date').value, note: $('note').value, month: $('month').value };
     if (isMove(S.cat)) { e.person = S.from; e.to = S.to; e.pay = 'TM/CK'; e.amount = Math.abs(amount); }
     if (S.edit && !S.sure && oldYear(S.edit)) { askSure('Khoản này thuộc năm ' + S.edit.year + '. Sửa sẽ làm đổi số của năm đó. Bấm lại để xác nhận.'); return; }
+    if (!S.edit && canQueue()) {
+      if (!S.sure && kyYear(e) < S.data.year) { askSure('Khoản này thuộc năm ' + kyYear(e) + '. Bấm lại lần nữa để xác nhận thêm vào năm cũ.'); return; }
+      if (enqueue(e, amount)) return;
+    }
     S.busy = true; $('save').disabled = true; msg('Đang lưu…');
     if (S.edit) {
       var ed = S.edit;
@@ -1051,11 +1071,113 @@
         var c = catOf(e.cat);
         if (d.added.again && !d.added.same) msg('Lần bấm trước đã lưu rồi, nên thay đổi vừa rồi chưa được ghi. Bấm vào khoản đó ở Gần đây để sửa.', 'warn');
         else msg('Đã lưu ' + fmt(amount) + 'đ · ' + split(c.name).main + (e.to ? ' · ' + nameOf(e.person) + ' → ' + nameOf(e.to) : '') + (payOf(e.pay).card ? ' · đã ghi vào ' + payOf(e.pay).label : ''), 'ok');
-        $('amount').value = ''; $('preview').textContent = 'Gõ 50 = 50.000đ'; $('desc').value = ''; $('note').value = '';
-        $('month').value = ''; $('neg').checked = false; S.cat = '';
-        refundUI(); renderCats(); renderPeople(); renderData();
+        clearEntry(); renderData();
       }, saveFailed);
   }
+  /** Lưu xong: xóa nội dung vừa nhập, giữ ngày, cách trả và người chi để nhập tiếp. */
+  function clearEntry() {
+    $('amount').value = ''; $('preview').textContent = 'Gõ 50 = 50.000đ'; $('desc').value = ''; $('note').value = '';
+    $('month').value = ''; $('neg').checked = false; S.cat = '';
+    refundUI(); renderCats(); renderPeople();
+  }
+
+  /* ---------------- Hàng chờ gửi ----------------
+     Khoản mới ở Gia đình được cất trên máy rồi gửi ngầm, nên bấm Lưu xong là nhập tiếp được. Mỗi khoản mang mã riêng (rid), gửi lại
+     bao nhiêu lần máy chủ cũng chỉ ghi một dòng. Sổ Cá nhân không dùng hàng chờ, vì số cá nhân không được lưu xuống máy.
+     Mỗi khoản: { e, tries, err }. tries: đã gửi mấy lần, để dò lỗi; err: máy chủ từ chối, cần người xem lại. */
+  var QKEY = 'queue', sending = '', qTimer = null, qWait = 0, qOff = false, needReload = false, savedAt = 0;
+  function qGet() { try { var a = JSON.parse(localStorage.getItem(QKEY) || '[]'); return Array.isArray(a) ? a : []; } catch (x) { return []; } }
+  function qPut(list) { try { if (list.length) localStorage.setItem(QKEY, JSON.stringify(list)); else localStorage.removeItem(QKEY); return true; } catch (x) { return false; } }
+  function qSet(rid, change) { qPut(qGet().map(function (x) { return x.e.rid === rid ? Object.assign(x, change) : x; })); }
+  function qDrop(rid) { qPut(qGet().filter(function (x) { return x.e.rid !== rid; })); }
+  /** Chỉ dùng khi máy chủ nhận ra khoản gửi lại (từ bản 17), nếu không gửi lại có thể thành hai dòng. */
+  function canQueue() { return !isMe() && (S.data.version || 0) >= 17; }
+  /** Năm ghi sổ của khoản, tính như máy chủ: tháng ghi sổ lấy ở năm gần ngày chi nhất. */
+  function kyYear(e) {
+    var y = Number(e.date.slice(0, 4)), m = Number(e.month), d = m ? m - Number(e.date.slice(5, 7)) : 0;
+    return d > 6 ? y - 1 : d < -6 ? y + 1 : y;
+  }
+  function qText(e, amount) { return fmt(amount) + 'đ · ' + split(catOf(e.cat).name).main + (e.to ? ' · ' + nameOf(e.person) + ' → ' + nameOf(e.to) : ''); }
+  function enqueue(e, amount) {
+    e.rid = rid();
+    if (!qPut(qGet().concat([{ e: e, tries: 0, err: '' }]))) return false;   // máy không cho lưu: chờ máy chủ như trước
+    S.rid = ''; S.added = null; savedAt = Date.now(); dropSure(); clearEntry(); renderData();
+    msg('Đã nhận ' + qText(e, amount) + '. Nhập tiếp được ngay.', 'ok'); S.msgRid = e.rid;
+    qWait = 0; pump(); return true;
+  }
+  /** Gửi lần lượt từng khoản. Lỗi mạng thì dừng, tự gửi lại sau; máy chủ từ chối thì để riêng khoản đó và gửi tiếp khoản sau. */
+  function pump() {
+    clearTimeout(qTimer);
+    var it = qGet().filter(function (x) { return !x.err; })[0];
+    if (sending || !it || !apiUrl() || !apiKey()) { qShow(); return; }
+    var id = it.e.rid, no = writeNo, busy = writes > 0; sending = id; qSet(id, { tries: it.tries + 1 }); qShow();
+    call('add', { entry: it.e, confirm: true }, function (d) {
+      sending = ''; qOff = false; qWait = 0; qDrop(id);
+      var here = !isMe();
+      if (here) { S.data = d; S.added = d.added; famOld = false; } else if (kept.fam.data) { kept.fam.data = d; kept.fam.added = null; }
+      if (d.added.again && !d.added.same) { S.msgRid = ''; msg('Lần gửi trước đã lưu rồi, nên thay đổi vừa rồi chưa được ghi. Bấm vào khoản đó ở Gần đây để sửa.', 'warn'); }
+      else if (S.msgRid === id) { S.msgRid = ''; msg('Đã lưu ' + qText(it.e, it.e.amount) + (it.e.pay !== 'TM/CK' ? ' · đã ghi vào ' + payOf(it.e.pay).label : ''), 'ok'); }
+      if (here && built) renderData();
+      S.sumStale = true; prefetchSummary();
+      if (busy || writes || no !== writeNo) { needReload = true; afterWrite(); }   // vừa có sửa hoặc xóa chen giữa: tải lại để danh sách chắc chắn đúng
+      pump();
+    }, function (err) {
+      sending = '';
+      if (err.unsure || err.auth) {   // chưa tới được máy chủ, hoặc sai mã: giữ nguyên, gửi lại sau
+        qOff = true; if (S.msgRid === id) { S.msgRid = ''; msg('Chưa gửi được. Khoản đã cất trên máy, app sẽ tự gửi lại.', 'warn'); }
+        qWait = Math.min(60000, qWait ? qWait * 2 : 5000); qTimer = setTimeout(pump, qWait); qShow();
+        if (err.auth && !isMe()) showSetup(err.message);
+        return;
+      }
+      qSet(id, { err: err.message }); if (S.msgRid === id) { S.msgRid = ''; msg(''); }
+      pump();
+    }, 'queue');
+  }
+  function afterWrite() { if (needReload && !writes) { needReload = false; reloadAll(); } }
+  function resend() { qPut(qGet().map(function (x) { return Object.assign(x, { err: '' }); })); qWait = 0; pump(); }
+  /** Dòng báo nổi: chỉ hiện khi còn khoản chưa ghi xong. */
+  function qShow() {
+    var list = qGet(), bad = list.filter(function (x) { return x.err; }).length, n = list.length - bad, p = $('qpill'), b = null;
+    p.hidden = !list.length || !$('setup').hidden; p.className = 'fresh' + (bad || qOff ? ' err' : ''); p.textContent = '';
+    if (n) p.textContent = qOff ? n + ' khoản chờ gửi, đã cất trên máy' : 'Đang gửi ' + n + ' khoản' + (onSumTab() ? ', chưa cộng vào số này' : '');
+    if (bad) p.textContent += (n ? ' · ' : '') + bad + ' khoản chưa ghi được';
+    if (bad) { b = el('button', null, 'Xem'); b.addEventListener('click', function () { if (isMe()) setBook('fam'); showTab('add'); $('recent').scrollIntoView({ block: 'center' }); }); }
+    else if (n && qOff && !sending) { b = el('button', null, 'Gửi lại'); b.addEventListener('click', function () { qWait = 0; pump(); }); }
+    if (b) { b.type = 'button'; p.appendChild(b); }
+    if (built && !isMe() && S.data) qRows();
+  }
+  /** Các khoản chưa ghi xong, xếp trên đầu danh sách Gần đây. */
+  function qRows() {
+    var ul = $('recent'); ul.querySelectorAll('.q').forEach(function (x) { ul.removeChild(x); });
+    var seen = {}; S.data.recent.forEach(function (r) { seen[r.id] = 1; });
+    var list = qGet().filter(function (x) {   // máy chủ đã ghi mà lần đó mạng rớt trước khi trả lời
+      var done = seen[x.e.rid] || seen[x.e.rid + '.1']; if (done && sending !== x.e.rid) qDrop(x.e.rid); return !done;
+    });
+    if (list.length && ul.querySelector('.empty')) ul.textContent = '';
+    list.forEach(function (x) {
+      var e = x.e, c = catOf(e.cat), li = el('li', 'q'), mid = el('div', 'grow'), sub = el('div', 't2', e.date.slice(8, 10) + '/' + e.date.slice(5, 7) + ' · ' + split(c.name).main), right = el('div', 'amt', fmt(e.amount));
+      li.appendChild(el('div', 'bubble', c.icon)); mid.appendChild(el('div', 't1', e.desc.trim() || split(c.name).main));
+      sub.appendChild(el('span', 'qst' + (x.err ? ' bad' : ''), x.err ? 'Chưa ghi được' : sending === e.rid ? 'Đang gửi…' : 'Chờ gửi')); mid.appendChild(sub);
+      if (x.err) {
+        mid.appendChild(el('div', 't2', x.err)); var a = el('div', 'qact');
+        [['Gửi lại', resend], ['Sửa', function () { qEdit(x); }], ['Bỏ', function (b) { if (b.textContent === 'Bỏ') { b.textContent = 'Bấm lại để bỏ'; return; } qDrop(e.rid); renderData(); qShow(); }]].forEach(function (k) {
+          var b = el('button', 'undo', k[0]); b.type = 'button'; b.addEventListener('click', function () { k[1](b); }); a.appendChild(b);
+        });
+        mid.appendChild(a);
+      }
+      li.appendChild(mid); li.appendChild(right); ul.insertBefore(li, ul.querySelector('li:not(.q)'));
+    });
+  }
+  /** Khoản bị máy chủ từ chối (chắc chắn chưa ghi): đưa trở lại form để sửa rồi lưu lại. */
+  function qEdit(x) {
+    if (S.busy || S.edit || $('amount').value || $('desc').value) { msg('Lưu hoặc xóa phần đang nhập trước, rồi bấm Sửa.', 'warn'); window.scrollTo(0, 0); return; }
+    var e = x.e; qDrop(e.rid); resetForm(); S.rid = e.rid;   // giữ mã cũ: lỡ máy chủ đã ghi rồi thì cũng không thành hai dòng
+    $('amount').value = String(Math.abs(e.amount)); $('neg').checked = e.amount < 0; $('desc').value = e.desc; $('note').value = e.note; $('month').value = e.month || '';
+    S.cat = e.cat; S.pay = e.pay; if (e.to) { S.from = e.person; S.to = e.to; } else S.person = e.person;
+    if (e.note || e.month) $('formCard').querySelector('details').open = true;
+    setDate(e.date); $('amount').dispatchEvent(new Event('input')); renderPays(); renderCats(); renderPeople(); renderData(); qShow(); window.scrollTo(0, 0);
+  }
+  window.addEventListener('online', function () { qWait = 0; pump(); if (S.data && famOld && !isMe() && built) refresh(); });
 
   function expectOf(r) { return { id: r.id || '', amount: r.booked === undefined ? r.amount : r.booked, desc: r.desc || '', iso: r.iso }; }
 
@@ -1107,6 +1229,7 @@
   function doneEdit(saved, warn) {
     var b = S.back;
     endEdit();
+    if (reloadLate && !saved) reloadAll();
     if (!b || warn) return;
     S.pend = saved ? b.row : null;   // dòng này mờ đi tới khi tải xong số mới
     showTab('sum'); window.scrollTo(0, b.y);
@@ -1245,7 +1368,34 @@
     if (document.hidden) { hiddenAt = Date.now(); return; }
     if (hiddenAt && Date.now() - hiddenAt > 300000 && pin && !savedPin()) lockMe();
     if (hiddenAt && Date.now() - hiddenAt > 600000 && S.data && !isNow()) { S.viewYear = null; S.sumMonth = null; S.repMonth = S.boMonth = null; S.cmpMonth = undefined; if (onSumTab()) showSummary(); }
+    if (qGet().length) { qWait = 0; pump(); }   // iPhone ngắt mạng của app chạy nền: gửi tiếp khi mở lại
+    if (!newDay() && hiddenAt && Date.now() - hiddenAt > 600000) reloadAll();
   });
+  /* App để mở qua đêm: "hôm nay" phải theo ngày thật, không theo lần tải trước. */
+  function isoOf(d) { var z = function (x) { return (x < 10 ? '0' : '') + x; }; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+  var devDay = isoOf(new Date()), reloadLate = false;   // devDay: ngày trên máy ở lần xem gần nhất
+  setInterval(function () { if (!document.hidden) newDay(); }, 60000);   // app đang mở lúc qua 0 giờ
+  /** Sang ngày mới thì đổi ngày ngay, rồi tải lại dữ liệu. Trả về true nếu vừa sang ngày. */
+  function newDay() {
+    var t = isoOf(new Date()); if (t === devDay) return false;
+    var month = t.slice(0, 7) !== devDay.slice(0, 7), was = S.data && S.data.today; devDay = t;
+    if (!kept.fam.data && !S.data) return true;   // chưa tải xong lần đầu, hoặc đang ở màn nhập mã
+    [S.data, kept.fam.data, kept.me.data].forEach(function (d) { if (d) d.today = t; });
+    if (month) [S, kept.fam, kept.me].forEach(function (k) { if (!k.viewYear) { k.sumMonth = null; k.repMonth = k.boMonth = null; k.cmpMonth = undefined; } });
+    if (S.data && built) { if (!S.edit && $('date').value === was) setDate(t); else markDay(); }
+    if (S.cd && S.cd.date === was) { S.cd.date = t; S.cd.rid = ''; renderCards(); }
+    reloadAll(); return true;
+  }
+  /** Tải lại số của cả hai sổ. Đang gõ dở ở một form thì chờ tới khi xong, để không mất phần đang gõ. */
+  function reloadAll() {
+    if (!built || !$('setup').hidden) return;
+    S.fresh = {};
+    if (S.busy || S.edit || S.bgEdit || S.lvEdit || S.cd) { reloadLate = true; return; }
+    reloadLate = false;
+    if (!isMe()) kept.me = {}; else famOld = true;
+    if (!S.data) return;   // đang ở màn nhập mã riêng: về Gia đình thì tải
+    refresh(); if (isMe()) famOld = true;
+  }
   function renderMonths() {
     renderTitle();
     if (!isNow()) { renderOldMonths(); return; }
@@ -1498,16 +1648,25 @@
   function canLevel() { return isNow() && (isMe() || ((S.data.version || 0) >= 18 && (S.sumMonth === 0 || S.sumMonth >= relMonth(0)))); }
   /** Ghi số vừa cập nhật vào bản lưu trên máy. */
   function keepSum() { if (!isMe()) try { localStorage.setItem('sumCache', JSON.stringify(S.sum)); } catch (e) {} }
+  /* Ô dự chi của cả hai sổ gõ theo nghìn đồng như ô Số tiền: 50 là 50.000đ, 20000 là 20 triệu; từ 100.000 trở lên là số tiền đủ.
+     i.same: số tiền do app điền vào ô, dùng nguyên tới khi có người gõ. */
+  function levelNum(i) { if (i.same !== undefined) return i.same; var n = Number(i.value.replace(/[^\d]/g, '')) || 0; return n < 100000 ? n * 1000 : n; }
+  function levelPut(i, n) { i.value = fmt(n); i.same = n; }
+  function levelText(t) { var d = t.replace(/[^\d]/g, ''); return d ? fmt(Number(d)) : ''; }
+  /** Mức nhỏ bất thường, thường do gõ thiếu số 0: hỏi lại một lần. */
+  function levelSmall(n, er, ok) {
+    if (!(n >= 1000 && n < 5000) || er.asked === n) return false;
+    er.asked = n; er.textContent = 'Mức dự chi chỉ là ' + fmt(n) + 'đ, có đúng không? Bấm lại để lưu.'; ok.textContent = 'Đúng, lưu ' + fmt(n) + 'đ'; return true;
+  }
   /** Sửa dự chi gia đình: một tháng, hoặc các tháng còn lại nếu đang ở Cả năm. */
   function famLevelForm(s) {
     var now = relMonth(0) || 1, all = S.sumMonth === 0, f = el('div', 'lvform'), er = el('div', 'hint over1'), ins = [], sum = el('div', 'hint'), rest = null;
-    // Gõ 20 là 20 triệu; từ 1.000 trở lên là số tiền đủ
-    var num = function (i) { var n = Number(i.value.replace(/[^\d]/g, '')) || 0; return n < 1000 ? n * 1e6 : n; };
-    var show = function () { sum.textContent = (all ? 'Cộng các tháng này: ' : '= ') + fmt(ins.reduce(function (a, x) { return a + num(x.i); }, 0)) + 'đ' + (all ? '' : '. Gõ 20 là 20 triệu.'); };
+    var num = function (i) { return levelNum(i); };
+    var show = function () { sum.textContent = (all ? 'Cộng các tháng này: ' : '= ') + fmt(ins.reduce(function (a, x) { return a + num(x.i); }, 0)) + 'đ' + (all ? '' : '. Gõ 50 = 50.000đ, 20000 = 20 triệu.'); };
     var add = function (m, box) {
-      var i = el('input'); i.inputMode = 'numeric'; i.value = fmt(s.budgets[m - 1] || 0); i.setAttribute('aria-label', 'Dự chi tháng ' + m);
-      i.addEventListener('input', function () { var d = i.value.replace(/[^\d]/g, ''); i.value = d ? fmt(Number(d)) : ''; show(); });
-      i.addEventListener('blur', function () { if (i.value) i.value = fmt(num(i)); });
+      var i = el('input'); i.inputMode = 'numeric'; levelPut(i, s.budgets[m - 1] || 0); i.setAttribute('aria-label', 'Dự chi tháng ' + m);
+      i.addEventListener('input', function () { i.same = undefined; i.value = levelText(i.value); er.textContent = ''; ok.textContent = 'Lưu dự chi'; er.asked = 0; show(); });
+      i.addEventListener('blur', function () { if (i.value) levelPut(i, num(i)); });
       ins.push({ m: m, i: i }); box.appendChild(i);
     };
     f.appendChild(el('div', 'lbl', all ? 'Dự chi từng tháng' : 'Dự chi tháng ' + S.sumMonth));
@@ -1527,6 +1686,7 @@
       ins.forEach(function (x) { if (num(x.i) !== (s.budgets[x.m - 1] || 0)) lv[x.m] = num(x.i); });
       if (rest && rest.checked) for (var k = S.sumMonth; k <= 12; k++) lv[k] = num(ins[0].i);
       if (!Object.keys(lv).length) { S.lvEdit = false; renderSummary(); return; }
+      if (Object.keys(lv).some(function (k) { return levelSmall(lv[k], er, ok); })) return;
       ok.disabled = true; er.textContent = '';
       call('level', { levels: lv }, function (d) { Object.assign(S.sum, d); keepSum(); S.lvEdit = false; renderSummary(); }, function (e) { ok.disabled = false; er.textContent = e.message; });
     });
@@ -1612,7 +1772,7 @@
         var b = el('button', cd.kind === k[0] ? 'on' : '', k[1]); b.type = 'button'; b.addEventListener('click', function () { cd.kind = k[0]; paint(); after(); }); seg.appendChild(b);
       });
       fills.hidden = cd.kind !== 'pay'; nt.hidden = cd.kind !== 'ho';
-      hint.textContent = cd.kind === 'ho' ? 'Tính vào dư nợ thẻ, không tính vào chi tiêu Gia đình hay Cá nhân.' : cd.kind === 'pay' ? 'Chỉ giảm dư nợ thẻ, không tính vào chi tiêu.' : 'Dùng cho tiền thưởng, hoàn phí của thẻ: chỉ giảm dư nợ. Nếu trả lại một món đã mua thì nhập ở tab Nhập, tích Khoản hoàn tiền, để tổng chi cũng giảm.';
+      hint.textContent = cd.kind === 'ho' ? 'Tính vào dư nợ thẻ, không tính vào chi tiêu Gia đình hay Cá nhân.' : cd.kind === 'pay' ? 'Chỉ giảm dư nợ thẻ, không tính vào chi tiêu.' : 'Dùng cho tiền thưởng, hoàn phí của thẻ: chỉ giảm dư nợ. Nếu trả lại một món đã mua thì nhập ở tab Nhập, bấm chữ Hoàn tiền dưới ô số tiền, để tổng chi cũng giảm.';
     };
     f.appendChild(seg); f.appendChild(el('div', 'lbl', 'Số tiền')); i.inputMode = 'numeric'; i.placeholder = '0'; i.value = cd.amount; i.setAttribute('aria-label', 'Số tiền'); f.appendChild(i); f.appendChild(pv);
     i.addEventListener('input', function () { var d = i.value.replace(/[^\d]/g, ''); i.value = d ? fmt(Number(d)) : ''; after(); });
@@ -1639,14 +1799,18 @@
   }
 
   function levelForm(s) {
-    var m = relMonth(0) || 1, f = el('div', 'lvform'), i = el('input'), er = el('div', 'hint over1');
-    f.appendChild(el('div', 'lbl', 'Dự chi mỗi tháng, từ tháng ' + m)); i.inputMode = 'numeric'; i.value = fmt(s.budgets[m - 1] || 0);
-    i.addEventListener('input', function () { var d = i.value.replace(/[^\d]/g, ''); i.value = d ? fmt(Number(d)) : ''; }); f.appendChild(i);
+    var m = relMonth(0) || 1, f = el('div', 'lvform'), i = el('input'), er = el('div', 'hint over1'), pv = el('div', 'hint');
+    var show = function () { pv.textContent = '= ' + fmt(levelNum(i)) + 'đ. Gõ 50 = 50.000đ, 20000 = 20 triệu.'; };
+    f.appendChild(el('div', 'lbl', 'Dự chi mỗi tháng, từ tháng ' + m)); i.inputMode = 'numeric'; levelPut(i, s.budgets[m - 1] || 0); i.setAttribute('aria-label', 'Dự chi mỗi tháng');
+    i.addEventListener('input', function () { i.same = undefined; i.value = levelText(i.value); er.textContent = ''; ok.textContent = 'Lưu mức'; er.asked = 0; show(); });
+    i.addEventListener('blur', function () { if (i.value) { levelPut(i, levelNum(i)); show(); } }); f.appendChild(i); f.appendChild(pv); show();
     f.appendChild(el('div', 'hint', 'Các tháng đã qua giữ nguyên mức cũ.'));
     var ac = el('div', 'actions'), no = el('button', null, 'Hủy'), ok = el('button', 'ok', 'Lưu mức'); no.type = ok.type = 'button';
     no.addEventListener('click', function () { S.lvEdit = false; renderSummary(); });
     ok.addEventListener('click', function () {
-      var n = Number(i.value.replace(/[^\d]/g, '')) || 0; if (n < 1000) n *= 1000; ok.disabled = true;
+      if (!i.value) { er.textContent = 'Nhập mức dự chi. Muốn bỏ dự chi thì gõ 0.'; return; }
+      var n = levelNum(i); if (levelSmall(n, er, ok)) return;
+      ok.disabled = true;
       call('level', { level: n }, function (d) { Object.assign(S.sum, d); S.lvEdit = false; renderSummary(); }, function (e) { ok.disabled = false; er.textContent = e.message; });
     });
     ac.appendChild(no); ac.appendChild(ok); f.appendChild(ac); f.appendChild(er); return f;
@@ -2122,6 +2286,14 @@
     if (!(S.allYear >= a.years[0] && S.allYear <= now)) S.allYear = now;
     var same = S.allMode === 'same' && a.byMonth && n > 1, cur = rows[n - 1], c = rows[S.allYear - a.years[0]], vs = c === cur ? rows[n - 2] : c;
     var byMonth = S.allMode === 'month' && !!a.byCat;
+    // Phần chi sau ngày này của năm y, theo đúng lựa chọn đang xem (sổ, nhóm); null nếu chưa có
+    var lateIn = function (y) {
+      var l = laterOf(y); if (!l) return null;
+      return laterSum(l, function (x) {
+        if (scope === 'fam') return !!x.fam && (!pick || x.cat === pick.code);
+        return pick ? (pick.code === 'FAM' ? !!x.fam : !x.fam && x.cat === pick.code) : scope === 'all' || !x.fam;
+      });
+    }, cutDay = dayCut();
 
     var head = el('div', 'cmphd'); head.appendChild(el('div', 'lbl', 'Cộng dồn từ ' + a.years[0] + ' đến nay'));
     if (a.byCat && list.length) {
@@ -2163,7 +2335,7 @@
         a.years.slice(-6).forEach(function (y) { var b = el('button', y === c.y ? 'on' : '', y); b.type = 'button'; b.addEventListener('click', function () { S.allYear = y; renderReport(); }); ys.appendChild(b); });
         card.appendChild(ys);
       }
-      monthView(card, { name: pick ? pick.name : 'Tất cả', year: c.y, months: c === cur ? ahead : part.byMonth[c.i], old: c.i ? part.byMonth[c.i - 1] : null, run: c === cur ? month : 13 });
+      monthView(card, { name: pick ? pick.name : 'Tất cả', year: c.y, months: c === cur ? ahead : part.byMonth[c.i], old: c.i ? part.byMonth[c.i - 1] : null, late: c === cur && c.i && cutDay ? lateIn(c.y - 1) : null, lateNow: c === cur && cutDay ? lateIn(now) : 0, run: c === cur ? month : 13 });
       return card;
     }
 
@@ -2234,17 +2406,18 @@
 
     var det = el('div', 'rdet'), hd = el('div', 'hd'), kv = el('div', 'kv'), old = rows[c.i - 1], kvs;
     if (same) {
-      var v1 = cur.cum[month - 1], v0 = vs.cum[month - 1];
-      hd.appendChild(el('b', null, now + ' so với ' + vs.y + ', tính tới T' + month));
+      var lt = cutDay ? lateIn(vs.y) : null, v1 = cur.cum[month - 1] - (lt === null ? 0 : lateIn(now)), v0 = vs.cum[month - 1] - (lt || 0);
+      hd.appendChild(el('b', null, now + ' so với ' + vs.y + ', tính tới ' + (lt === null ? 'T' + month : cutDay.text)));
       kvs = [[now, fmt(v1)], [vs.y, fmt(v0)], ['Chênh (' + diff(v1, v0) + ')', (v1 < v0 ? '−' : '+') + fmt(Math.abs(v1 - v0))]];
     } else {
-      var half = c === cur && month < 12, was = old && (half ? (old.cum ? old.cum[month - 1] : 0) : old.v);   // năm nay chưa hết: so cùng số tháng
+      var lh = c === cur && old && old.cum && cutDay ? lateIn(old.y) : null, half = c === cur && (month < 12 || lh !== null), was = old && (half ? (old.cum ? old.cum[month - 1] - (lh || 0) : 0) : old.v);   // năm nay chưa hết: so tới cùng ngày, chưa tải xong thì tới cùng tháng
       hd.appendChild(el('b', null, 'Năm ' + c.y + (c === cur ? ' (tới nay)' : '')));
-      kvs = [['Chi trong năm', fmt(c.v)], ['Cộng dồn', fmt(c.all)], old ? [(half ? 'So cùng kỳ ' : 'So với ') + old.y, diff(c.v, was)] : ['Trong tổng', Math.round(c.v / (run || 1) * 100) + '%']];
+      kvs = [['Chi trong năm', fmt(c.v)], ['Cộng dồn', fmt(c.all)], old ? [(half ? 'So cùng kỳ ' : 'So với ') + old.y, diff(c.v - (lh === null ? 0 : lateIn(now)), was)] : ['Trong tổng', Math.round(c.v / (run || 1) * 100) + '%']];
     }
     det.appendChild(hd);
     kvs.forEach(function (k) { var d = el('div'); d.appendChild(el('div', 'n', k[0])); d.appendChild(el('div', 'v', k[1])); kv.appendChild(d); });
     det.appendChild(kv);
+    if (!same && lh !== null) det.appendChild(el('div', 'hint', 'Cùng kỳ: cả hai năm đều tính tới ngày ' + cutDay.text + '.'));
     if (same) det.appendChild(el('div', 'hint', 'Muốn so với năm khác: bấm năm đó ở "' + (a.byCat ? 'Theo năm' : 'Xu hướng năm') + '" rồi quay lại đây.'));
     card.appendChild(det);
     if (same) return card;
@@ -2355,12 +2528,45 @@
     var c = rows[S.trMonth - 1], d = c.v - c.o, det = el('div', 'rdet'), dh = el('div', 'hd'), kv = el('div', 'kv');
     dh.appendChild(el('b', null, 'Tháng ' + c.m + (c.future ? ' (chưa tới)' : c.m === run ? ' (đang chi)' : ''))); det.appendChild(dh);
     var items = [[c.future ? 'Đã ghi trước' : 'Năm ' + Y, fmt(c.v)]];
-    if (po) items.push(['Năm ' + (Y - 1), fmt(c.o)]);
+    if (po && o.late !== null && c.m === run) { c.o -= o.late; c.v -= o.lateNow; d = c.v - c.o; items[0][1] = fmt(c.v); items.push(['Tới ' + dayCut().text + '/' + (Y - 1), fmt(c.o)]); }
+    else if (po) items.push(['Năm ' + (Y - 1), fmt(c.o)]);
     if (po && !c.future) items.push([d > 0 ? 'Tăng' : d < 0 ? 'Giảm' : 'Chênh lệch', fmt(Math.abs(d)), d > 0 ? 'up' : d < 0 ? 'down' : '']);
     items.forEach(function (k) { var x = el('div'); x.appendChild(el('div', 'n', k[0])); x.appendChild(el('div', 'v ' + (k[2] || ''), k[1])); kv.appendChild(x); });
     det.appendChild(kv); card.appendChild(det);
   }
   /** So với năm trước, cùng kỳ. S.cmpMonth: 0 = các tháng đã qua trọn vẹn, 1–12 = một tháng. */
+  /* So tháng đang chi dở với năm trước theo cùng số ngày. Máy chủ chỉ trả tổng từng tháng, nên lấy các khoản của năm cũ rồi trừ phần sau ngày này. */
+  function dayCut() {
+    var t = S.data.today.split('-').map(Number), run = runMonth();
+    if (!isNow() || run < 1 || run > 12 || t[2] >= new Date(t[0], t[1], 0).getDate()) return null;   // ngày cuối tháng: đã là cả tháng
+    return { m: run, md: S.data.today.slice(4), text: S.data.today.slice(8) + '/' + S.data.today.slice(5, 7) };
+  }
+  /** Các khoản của năm y sau ngày này trong tháng đang chạy, [{ cat, amount, fam }]; null nếu chưa tải xong. */
+  function laterOf(y) {
+    var cut = dayCut(), a = S.sum && S.sum.allTime, i, h, all; if (!cut) return null;
+    if (y === S.data.year) return laterIn(S.sum, cut);   // năm nay: khoản đã ghi trước cho những ngày chưa tới
+    if (!S.hist[y] && !isMe()) try { S.hist[y] = JSON.parse(localStorage.getItem('year' + y) || 'null'); } catch (e) {}
+    h = S.hist[y]; all = monthOf(h, cut.m);
+    // Bản đang có còn khớp tổng tháng của máy chủ thì dùng luôn, không tải lại
+    i = a ? a.years.indexOf(y) : -1;
+    if (!all || (!S.fresh[y] && !(a && a.byMonth && i >= 0 && Math.abs(a.byMonth[i][cut.m - 1] - all.reduce(function (t, x) { return t + x.amount; }, 0)) < 1))) askYear(y);
+    return all && laterIn(h, cut, y);
+  }
+  /** Mọi khoản của một tháng, cả phần gia đình nếu là sổ Cá nhân; null nếu chưa có. */
+  function monthOf(h, m) {
+    if (!h || !h.events) return null;
+    return (h.events[m - 1] || []).concat(h.fam ? h.fam.events[m - 1].map(function (x) { return Object.assign({ fam: true }, x); }) : []);
+  }
+  function laterIn(h, cut, y) { return (monthOf(h, cut.m) || []).filter(function (x) { return x.iso > (y || S.data.year) + cut.md; }); }
+  var asked = {};
+  function askYear(y) {
+    var k = epoch + '|' + sumVer; if (asked[y] === k) return; asked[y] = k;
+    call('year', { year: y }, function (d) {
+      S.hist[y] = d; S.fresh[y] = true; if (!isMe()) try { localStorage.setItem('year' + y, JSON.stringify(d)); } catch (e) {}
+      if (!$('tab-rep').hidden && isNow()) renderReport();
+    }, function () {});   // không tải được thì vẫn so với cả tháng, và ghi rõ như vậy
+  }
+  function laterSum(list, test) { return list.reduce(function (t, x) { return t + (test(x) ? x.amount : 0); }, 0); }
   function compareCard(s, run) {
     var last = Math.min(12, run - 1), Y = s.prev.year + 1, card = el('div', 'card');
     if (S.cmpMonth === undefined) S.cmpMonth = last > 0 ? 0 : 1;
@@ -2385,8 +2591,9 @@
       a = a || [];
       return S.cmpMonth ? a[S.cmpMonth - 1] || 0 : a.slice(0, last).reduce(function (t, x) { return t + (x || 0); }, 0);
     };
+    var cut = S.cmpMonth === run ? dayCut() : null, late = cut && laterOf(s.prev.year);
     var rows = s.categories.map(function (c) {
-      var now = val(c.months), old = val(s.prev.months[c.code]);
+      var now = val(c.months) - (late ? laterSum(laterOf(Y), function (x) { return !x.fam && x.cat === c.code; }) : 0), old = val(s.prev.months[c.code]) - (late ? laterSum(late, function (x) { return !x.fam && x.cat === c.code; }) : 0);
       return { c: c, now: now, old: old, d: now - old };
     }).filter(function (r) { return r.now || r.old; }).sort(function (a, b) { return Math.abs(b.d) - Math.abs(a.d); });
     var sum = function (k) { return rows.reduce(function (t, r) { return t + r[k]; }, 0); };
@@ -2407,7 +2614,8 @@
       var x = el('div', null, k[0] + ': '); x.appendChild(el('b', null, short(k[1]))); yy.appendChild(x);
     });
     top.appendChild(yy); card.appendChild(top);
-    if (S.cmpMonth === run) card.appendChild(el('div', 'hint', 'Tháng ' + run + ' đang chi dở, đang so với cả tháng ' + run + '/' + s.prev.year + '.'));
+    if (late) card.appendChild(el('div', 'hint', 'Cả hai năm đều tính tới ngày ' + cut.text + '. Cả tháng ' + run + '/' + s.prev.year + ' là ' + short(old + laterSum(late, function (x) { return !x.fam; })) + '.'));
+    else if (cut) card.appendChild(el('div', 'hint', 'Tháng ' + run + ' đang chi dở, đang so với cả tháng ' + run + '/' + s.prev.year + '.'));
 
     var lg = el('div', 'rleg'); lg.style.margin = '10px 0 2px';
     [[s.prev.year, '#b4bac4'], [Y, 'var(--acc)']].forEach(function (k) {
@@ -2460,6 +2668,7 @@
     $('setup').hidden = true; $('loading').hidden = true; $('nav').hidden = false; $('bookbar').hidden = !d.me;   // máy chủ bản cũ chưa có sổ Cá nhân
     showTab('add');
     if (built) { endEdit(); renderData(); } else { built = true; buildAdd(); }
+    pump();
     showNews(d);
   }
   function showNews(d) {
@@ -2473,13 +2682,15 @@
   }
   /** Tải dữ liệu mới mà không đụng tới những gì đang gõ trong form. */
   function refresh() {
-    var was = S.data; famOld = true; freshNote('Đang cập nhật dữ liệu…');
+    var was = S.data, me = isMe(); famOld = true; freshNote('Đang cập nhật dữ liệu…');
     loadSummary();   // tải cùng lúc với init, không chờ nhau
     call('init', {}, function (d) {
-      famOld = false; freshNote(''); preloadMe();
+      if (!me) famOld = false;
+      freshNote(''); preloadMe();
       if (S.data !== was) return;   // trong lúc chờ đã lưu, sửa hoặc xóa: dữ liệu đang có mới hơn
       var day = $('date').value === was.today && d.today !== was.today;
       S.data = d; if (d.opened) S.sumStale = true;
+      if (d.year !== was.year) { S.sumStale = true; S.viewYear = null; S.sumMonth = null; S.repMonth = S.boMonth = null; S.cmpMonth = undefined; }   // app để mở qua giao thừa
       if (day && !S.edit) setDate(d.today);
       renderPays(); renderCats(); renderPeople(); renderData(); showNews(d); showBar();
       if (d.opened) prefetchSummary(10); else if (S.sumStale) loadSummary(); else if (onSumTab()) showSummary();
@@ -2497,6 +2708,8 @@
     });
   }
   start();
+  // Giữ một bản giao diện trên máy, để mất mạng vẫn mở được app. Có mạng thì luôn lấy bản mới.
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
 })();
 </script>
 </body>
