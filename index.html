@@ -142,6 +142,7 @@
   .setup .err { color:var(--err); font-size:14px; text-align:center; min-height:20px; margin-top:10px; }
   .oldsv { background:#fff4e5; color:#8a4b08; border-radius:12px; padding:10px 12px; margin-bottom:12px; font-size:14px; }
   .oldsv.news { background:var(--acc-soft); color:var(--acc); }
+  .idle { color:var(--mute); font-size:12.5px; margin-top:2px; }
   .ver { color:var(--mute); font-size:12.5px; margin-top:4px; }
   #msg .fix { display:block; width:100%; margin-top:10px; padding:13px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); font:inherit; font-weight:600; }
   .foot { text-align:center; margin:4px 0 12px; }
@@ -545,7 +546,7 @@
   $('resetKey').addEventListener('click', function () { showSetup(''); });
 
   /* ---------------- Gia đình | Cá nhân ---------------- */
-  var KEYS = ['data', 'sum', 'sumMonth', 'repMonth', 'trCat', 'trMonth', 'cmpMonth', 'viewYear', 'hist'], curTab = 'add';
+  var KEYS = ['data', 'sum', 'sumMonth', 'repMonth', 'boMonth', 'trCat', 'trMonth', 'cmpMonth', 'viewYear', 'hist'], curTab = 'add';
   function setBook(b) {
     if (b === S.book || S.busy) return;
     epoch++;
@@ -621,7 +622,7 @@
     $('tab-rep').hidden = t !== 'rep';
     renderTitle();
     if (t !== 'add') { if (S.sumStale) loadSummary(); else showSummary(); }
-    if (t === 'sum' && !isNow() && !S.fresh[S.viewYear]) loadYear(S.viewYear);
+    if (t !== 'add' && !isNow()) loadOld();
     window.scrollTo(0, 0);
   }
 
@@ -1108,13 +1109,23 @@
   function isNow() { return !S.viewYear || S.viewYear === S.data.year; }
   function viewSum() { return isNow() ? S.sum : S.hist[S.viewYear]; }
   function setYear(y) {
-    S.viewYear = y; S.bgEdit = false;
-    if (!isNow() && !S.hist[y]) { if (!isMe()) try { S.hist[y] = JSON.parse(localStorage.getItem('year' + y) || 'null'); } catch (e) {} }
+    S.viewYear = y; S.bgEdit = false; S.repMonth = S.boMonth = null; S.cmpMonth = undefined;
     showSummary();
-    if (!isNow()) loadYear(y);
+    if (!isNow()) loadOld();
+  }
+  /** Năm trước năm đang xem, để so sánh ở Báo cáo; 0 nếu không có số. */
+  function yearBefore() { var y = S.viewYear - 1; return S.sum && (S.sum.years || []).indexOf(y) >= 0 ? y : 0; }
+  /** Tải năm cũ đang xem, thêm năm trước đó nếu đang ở Báo cáo. Có số lưu trên máy thì hiện trước. */
+  function loadOld() {
+    [S.viewYear, $('tab-rep').hidden ? 0 : yearBefore()].forEach(function (y) {
+      if (!y || S.fresh[y]) return;
+      if (!S.hist[y] && !isMe()) try { S.hist[y] = JSON.parse(localStorage.getItem('year' + y) || 'null'); } catch (e) {}
+      loadYear(y);
+    });
+    showSummary();
   }
   function loadYear(y) {
-    var v = sumVer, seen = function () { return !$('tab-sum').hidden && S.viewYear === y; };
+    var v = sumVer, main = function () { return S.viewYear === y; }, seen = function () { return onSumTab() && !isNow() && (main() || (!$('tab-rep').hidden && yearBefore() === y)); };
     call('year', { year: y }, function (d) {
       if (v !== sumVer) { loadYear(y); return; }   // có thay đổi trong lúc tải
       S.hist[y] = d; S.fresh[y] = true;
@@ -1123,12 +1134,12 @@
     }, function (err) {
       if (!seen()) return;
       if (S.hist[y]) sumStatus('Chưa cập nhật được năm ' + y + ': ' + (err.message || err), 'err');
-      else $('sumBody').textContent = 'Lỗi: ' + (err.message || err);
+      else if (main()) sumBox().textContent = 'Lỗi: ' + (err.message || err);
     });
   }
   /** Tiêu đề: ở Tổng hợp là nút chọn năm, ở các tab khác là năm đang dùng. */
   function renderTitle() {
-    var h = $('title'), ys = (S.sum && S.sum.years) || [], can = !$('tab-sum').hidden && ys.length > 1;
+    var h = $('title'), ys = (S.sum && S.sum.years) || [], can = onSumTab() && ys.length > 1;
     var cur = can ? S.viewYear || S.data.year : S.data.year;
     h.className = can ? 'ytitle' : '';
     h.textContent = 'Chi tiêu ' + cur + (can ? ' ▾' : '');
@@ -1142,7 +1153,7 @@
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { hiddenAt = Date.now(); return; }
     if (hiddenAt && Date.now() - hiddenAt > 300000 && pin && !savedPin()) lockMe();
-    if (hiddenAt && Date.now() - hiddenAt > 600000 && S.data && !isNow()) { S.viewYear = null; S.sumMonth = null; if (!$('tab-sum').hidden) showSummary(); }
+    if (hiddenAt && Date.now() - hiddenAt > 600000 && S.data && !isNow()) { S.viewYear = null; S.sumMonth = null; S.repMonth = S.boMonth = null; S.cmpMonth = undefined; if (onSumTab()) showSummary(); }
   });
   function renderMonths() {
     renderTitle();
@@ -1436,7 +1447,9 @@
   function famCard(s) {
     var card = el('div', 'card'), ul = el('ul', 'list'), rows = s.fam.categories.map(function (c) { return { c: c, v: bothSum(c.months) }; })
       .filter(function (x) { return x.v; }).sort(function (a, b) { return b.v - a.v; }), t = rows.reduce(function (a, x) { return a + Math.max(0, x.v); }, 0), max = rows.length ? rows[0].v : 1;   // số âm: tiền nhận từ người kia, hoàn tiền
-    card.appendChild(el('div', 'lbl', 'Chi gia đình do ' + s.fam.name + ' trả'));
+    var net = rows.reduce(function (a, x) { return a + x.v; }, 0), head = el('div', 'bghd');   // mặc định chỉ hiện tổng
+    head.appendChild(el('div', 'lbl', 'Chi gia đình do ' + s.fam.name + ' trả')); head.appendChild(el('b', null, fmt(net) + 'đ')); card.appendChild(head); card.setAttribute('data-more', 'fam');
+    if (rows.length && !isOpen('fam')) { card.appendChild(moreBtn('fam', 'Xem ' + rows.length + ' nhóm')); return card; }
     if (!rows.length) ul.appendChild(el('li', 'empty', 'Chưa có khoản nào'));
     rows.forEach(function (x) {
       var li = el('li'), mid = el('div', 'grow'), mini = el('div', 'mini'), f = el('span'), right = el('div');
@@ -1444,7 +1457,7 @@
       f.style.width = Math.max(0, x.v / max * 100) + '%'; f.style.background = 'var(--fam)'; f.style.opacity = 1; mini.appendChild(f); mid.appendChild(mini); li.appendChild(mid);
       right.appendChild(el('div', 'amt', fmt(x.v))); right.appendChild(el('div', 'pct', x.v > 0 ? (x.v / t * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + '%' : 'đã trừ')); li.appendChild(right); ul.appendChild(li);
     });
-    card.appendChild(ul);
+    card.appendChild(ul); if (rows.length) card.appendChild(moreBtn('fam', ''));
     return card;
   }
   /** [1,2,3,12] -> "T1–T3, T12" */
@@ -1452,6 +1465,19 @@
     var out = [];
     ms.forEach(function (m) { var l = out[out.length - 1]; if (l && l[1] === m - 1) l[1] = m; else out.push([m, m]); });
     return out.map(function (x) { return 'T' + x[0] + (x[1] > x[0] ? '–T' + x[1] : ''); }).join(', ');
+  }
+  var EV_SHORT = 10;   // số khoản hiện sẵn ở "Các khoản chi"
+  /** Một khung thu gọn hay mở rộng được nhớ theo sổ, năm và tháng đang xem; đổi tháng thì thu gọn lại. */
+  function openKey(what) { return [what, S.book, S.viewYear || S.data.year, S.sumMonth].join('|'); }
+  function isOpen(what) { return !!(S.open || {})[openKey(what)]; }
+  function moreBtn(what, more) {
+    var on = isOpen(what), b = el('button', 'more', on ? 'Thu gọn' : more); b.type = 'button'; b.setAttribute('aria-expanded', String(on));
+    b.addEventListener('click', function () {
+      var top = b.closest('.card').getBoundingClientRect().top;
+      S.open = S.open || {}; S.open[openKey(what)] = !on; renderSummary();
+      if (on) { var c = document.querySelector('[data-more="' + what + '"]'); if (c && top < 0) window.scrollBy(0, c.getBoundingClientRect().top - 12); }   // thu gọn thì về đầu khung
+    });
+    return b;
   }
   function renderSummary() {
     var s = viewSum(), body = $('sumBody'); body.textContent = '';
@@ -1522,7 +1548,10 @@
       var gap = Math.round(budget - cats.reduce(function (a, x) { return a + planOf(x.c.code); }, 0));   // sửa tay trong sheet thì tổng có thể lệch dự chi
       if (gap) gc.appendChild(el('div', 'left1' + (gap < 0 ? ' err1' : ''), (gap > 0 ? 'Chưa chia ' : 'Chia quá ') + fmt(Math.abs(gap)) + 'đ so với dự chi'));
       var top = Math.max.apply(null, shown.map(function (x) { return Math.max(x.v, planOf(x.c.code)); }).concat(1));
+      var idle = shown.filter(function (x) { return x.v === 0; }), fold = idle.length > 1 && S.sumMonth !== 0;
+      gc.setAttribute('data-more', 'idle');
       shown.forEach(function (x) {
+        if (fold && x.v === 0 && !isOpen('idle')) return;
         // Dài thanh là số đã chi, vạch đen là ngân sách
         var bud = planOf(x.c.code), st = budgetState(x.v, bud), left = bud - x.v, li = el('li'), mid = el('div', 'grow');
         var l1 = el('div', 'l1'), tk = el('div', 'tick'), f = el('span'), mk = el('i'), l2 = el('div', 'l2');
@@ -1534,7 +1563,12 @@
         l2.appendChild(el('span', st === 'over' ? 'over1' : st, (left < 0 ? 'Vượt ' : 'Còn ') + short(Math.abs(left)))); mid.appendChild(l2);
         li.appendChild(mid); ul.appendChild(li);
       });
-    } else shown.forEach(function (x, idx) {
+      if (fold && !isOpen('idle')) {
+        var zl = el('li'), zm = el('div', 'grow'), z1 = el('div', 'l1'), z2 = el('div', 'idle', idle.map(function (x) { return split(x.c.name).main; }).join(', '));
+        zl.appendChild(el('div', 'bubble', '💤')); z1.appendChild(el('span', null, idle.length + ' nhóm chưa chi'));
+        z1.appendChild(el('span', 'idle', 'Ngân sách ' + short(idle.reduce(function (a, x) { return a + planOf(x.c.code); }, 0)))); zm.appendChild(z1); zm.appendChild(z2); zl.appendChild(zm); ul.appendChild(zl);
+      }
+    } else shown.forEach(function (x) {
       x.color = colorOf[x.c.code] || REST;
       var li = el('li');
       li.appendChild(el('div', 'bubble', x.c.icon));
@@ -1551,7 +1585,7 @@
       li.appendChild(right);
       ul.appendChild(li);
     });
-    gc.appendChild(ul);
+    gc.appendChild(ul); if (fold) gc.appendChild(moreBtn('idle', 'Xem các nhóm chưa chi'));
     body.appendChild(gc);
     var mc = !isMe() && S.sumMonth ? meterCard() : null; if (mc) body.appendChild(mc);
 
@@ -1599,7 +1633,8 @@
       }
       var eu = el('ul', 'list');
       if (!ev.length) eu.appendChild(el('li', 'empty', 'Không có khoản nào'));
-      ev.forEach(function (x) {
+      var long = ev.length > EV_SHORT + 2; ec.setAttribute('data-more', 'ev');   // dư 1, 2 khoản thì hiện luôn
+      (long && !isOpen('ev') ? ev.slice(0, EV_SHORT) : ev).forEach(function (x) {
         var c = x.fam ? s.fam.categories.filter(function (q) { return q.code === x.cat; })[0] : catOf(x.cat), can = !!x.row, li = el('li', can ? 'tap' + (S.pend === x.row ? ' pend' : '') : '');
         if (can) li.addEventListener('click', function () { editFromSum(x); });
         li.appendChild(el('div', 'bubble', c.icon));
@@ -1613,7 +1648,7 @@
         eu.appendChild(li);
       });
       if (full && ev.length) ec.appendChild(el('div', 'hint', ev.length + ' khoản, cộng ' + fmt(ev.reduce(function (a, x) { return a + x.amount; }, 0)) + 'đ' + (which === 'fam' ? ' · chỉ xem, sửa ở phần Gia đình' : !isNow() && !S.data.multi ? '' : both ? ' · bấm khoản cá nhân để sửa' : ev[0].row ? ' · bấm vào một dòng để sửa' : '')));
-      ec.appendChild(eu);
+      ec.appendChild(eu); if (long) ec.appendChild(moreBtn('ev', 'Xem tất cả ' + ev.length + ' khoản'));
       body.appendChild(ec);
     }
 
@@ -1671,7 +1706,15 @@
   }
   var tr1 = function (n) { return (n / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 }); };
   function renderReport() {
-    var s = S.sum, body = $('repBody'), run = runMonth(); body.textContent = '';
+    renderTitle();
+    // Năm cũ: mọi tháng đều đã qua (13), năm so sánh là năm liền trước đó
+    var s = viewSum(), body = $('repBody'), old = !isNow(), Y = old ? S.viewYear : S.data.year, run = old ? 13 : runMonth(); body.textContent = '';
+    if (!s) { body.appendChild(el('div', 'loading', 'Đang tải năm ' + Y + '…')); return; }
+    if (old) {
+      var by = S.hist[yearBefore()], pm = {};
+      if (by) by.categories.forEach(function (c) { pm[c.code] = c.months; });
+      s = Object.assign({}, s, { prev: by ? { year: Y - 1, months: pm } : null, allTime: S.sum && S.sum.allTime });
+    }
     var rows = [];
     for (var i = 0; i < 12; i++) rows.push({ m: i + 1, budget: s.budgets[i] || 0,
       v: s.categories.reduce(function (a, c) { return a + (c.months[i] || 0); }, 0) });
@@ -1680,7 +1723,7 @@
 
     if (isMe() && s.fam) body.appendChild(bothChart(s, run));
     var card = el('div', 'card');
-    card.appendChild(el('div', 'lbl', (isMe() && s.fam ? 'Chi cá nhân và dự chi năm ' : 'Thực chi và dự chi năm ') + S.data.year));
+    card.appendChild(el('div', 'lbl', (isMe() && s.fam ? 'Chi cá nhân và dự chi năm ' : 'Thực chi và dự chi năm ') + Y));
 
     // Trung bình chỉ tính các tháng đã qua trọn vẹn, để tháng đang chi dở không kéo số xuống
     var done = rows.filter(function (r) { return r.m < run; });
@@ -1736,7 +1779,7 @@
     var c = rows[S.repMonth - 1], det = el('div', 'rdet'), hd = el('div', 'hd');
     hd.appendChild(el('b', null, 'Tháng ' + c.m + (c.future ? ' (chưa tới)' : c.m === run ? ' (đang chi)' : '')));
     var b = el('button', null, 'Xem ở Tổng hợp ›'); b.type = 'button';
-    b.addEventListener('click', function () { S.viewYear = S.data.year; S.sumMonth = c.m; showTab('sum'); });
+    b.addEventListener('click', function () { S.viewYear = Y; S.sumMonth = c.m; showTab('sum'); });
     hd.appendChild(b); det.appendChild(hd);
     var kv = el('div', 'kv');
     [[c.future ? 'Đã ghi trước' : 'Thực chi', fmt(c.v)], ['Dự chi', c.budget ? fmt(c.budget) : '–'],
@@ -1754,7 +1797,7 @@
     var card = el('div', 'card'), rows = [];
     for (var i = 0; i < 12; i++) rows.push({ m: i + 1, me: s.categories.reduce(function (a, c) { return a + (c.months[i] || 0); }, 0), fa: s.fam.categories.reduce(function (a, c) { return a + (c.months[i] || 0); }, 0), future: i + 1 > run });
     if (!S.boMonth) S.boMonth = Math.min(12, Math.max(1, run));
-    card.appendChild(el('div', 'lbl', 'Tổng đã chi năm ' + S.data.year));
+    card.appendChild(el('div', 'lbl', 'Tổng đã chi năm ' + (isNow() ? S.data.year : S.viewYear)));
     var done = rows.filter(function (r) { return r.m < run; }), mean = function (f) { return done.length ? tr1(done.reduce(function (a, r) { return a + f(r); }, 0) / done.length) + ' tr' : '–'; }, st = el('div', 'rstat');
     [['TB tháng', mean(function (r) { return r.me + r.fa; })], ['Cá nhân TB', mean(function (r) { return r.me; })], ['Gia đình TB', mean(function (r) { return r.fa; })]].forEach(function (k) { var d = el('div'); d.appendChild(el('div', 'n', k[0])); d.appendChild(el('div', 'v', k[1])); st.appendChild(d); });
     card.appendChild(st);
@@ -1998,7 +2041,7 @@
     sel.addEventListener('change', function () { S.trCat = sel.value; renderReport(); });
     w.appendChild(sel); bar.appendChild(w); hd.appendChild(bar); card.appendChild(hd);
 
-    monthView(card, { name: split(cat.name).main, year: S.data.year, months: cat.months, old: po, run: run });
+    monthView(card, { name: split(cat.name).main, year: isNow() ? S.data.year : S.viewYear, months: cat.months, old: po, run: run });
     return card;
   }
   /** 12 tháng của một năm, vạch xám là cùng tháng năm trước. o: { name, year, months, old (12 số hoặc null), run (tháng đang chi, 13 nếu năm đã qua) } */
@@ -2060,7 +2103,7 @@
   }
   /** So với năm trước, cùng kỳ. S.cmpMonth: 0 = các tháng đã qua trọn vẹn, 1–12 = một tháng. */
   function compareCard(s, run) {
-    var last = Math.min(12, run - 1), Y = S.data.year, card = el('div', 'card');
+    var last = Math.min(12, run - 1), Y = s.prev.year + 1, card = el('div', 'card');
     if (S.cmpMonth === undefined) S.cmpMonth = last > 0 ? 0 : 1;
     var hd = el('div', 'cmphd'); hd.appendChild(el('div', 'lbl', 'So với năm ' + s.prev.year)); card.appendChild(hd);
     if (run < 1) { card.appendChild(el('div', 'empty', 'Có số so sánh từ tháng 1/' + Y)); return card; }
