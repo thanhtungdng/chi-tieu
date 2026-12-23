@@ -753,7 +753,7 @@
   function renderPeople() {
     if (renderMove()) return;
     var card = payOf(S.pay).card;
-    if (isMe()) { $('personHint').hidden = !card; $('personHint').textContent = 'Cũng ghi vào sổ ' + payOf(S.pay).label + ' để dư nợ đúng, nội dung chỉ ghi là "Cá nhân".'; return; }
+    if (isMe()) { $('personHint').hidden = !card; $('personHint').textContent = 'Cũng ghi vào sổ ' + payOf(S.pay).label + ' để dư nợ đúng, nội dung ghi là "Cá nhân' + ((S.data.version || 0) < 20 ? '".' : ': …".'); return; }
     var box = $('people'); box.textContent = '';
     S.data.people.forEach(function (p) {
       var on = card ? p === S.data.cardPerson : S.person === p;
@@ -1510,7 +1510,7 @@
     var d = Math.round((Date.parse(c.due.iso) - Date.parse(S.data.today)) / 86400000);
     return { on: d <= DUE_DAYS, cls: d < 0 ? 'late' : d <= DUE_DAYS ? 'soon' : '', text: 'Hạn ' + c.due.iso.slice(8, 10) + '/' + c.due.iso.slice(5, 7) + (d < 0 ? ', quá ' + -d + ' ngày' : d ? ', còn ' + d + ' ngày' : ', hôm nay') };
   }
-  /** Sổ thẻ chung cho hai phần, mở từ phần nào cũng thấy như nhau; khoản cá nhân nhập từ app chỉ ghi "Cá nhân". */
+  /** Sổ thẻ chung cho hai phần, mở từ phần nào cũng cùng số; nội dung khoản cá nhân chỉ hiện khi mở từ phần Cá nhân (đã nhập mã riêng). */
   function renderCards() {
     renderTitle(); renderBadge();
     var body = $('cardBody'), cards = (S.sum && S.sum.cards) || []; body.textContent = '';
