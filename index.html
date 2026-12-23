@@ -1869,8 +1869,7 @@
   function cardItems(c) {
     var card = el('div', 'card'), ul = el('ul', 'list'), tot = el('div', 'ctot'), key = c.code, from = c.items, bill = c.bill;
     if (bill) {
-      // Còn nợ kỳ trước thì mở sẵn kỳ trước để dò, trả xong thì mở kỳ này
-      var t = S.cardTerm === 0 || S.cardTerm === -1 ? S.cardTerm : dueOf(c) ? -1 : 0, seg = el('div', 'seg'), due = c.due && c.due.iso, next = due ? new Date(+due.slice(0, 4), +due.slice(5, 7), 5) : null;
+      var t = S.cardTerm === -1 ? -1 : 0, seg = el('div', 'seg'), due = c.due && c.due.iso, next = due ? new Date(+due.slice(0, 4), +due.slice(5, 7), 5) : null;
       [[0, 'Kỳ này'], [-1, 'Kỳ trước']].forEach(function (k) {
         var b = el('button', t === k[0] ? 'on' : '', k[1]); b.type = 'button'; b.setAttribute('aria-pressed', String(t === k[0])); b.addEventListener('click', function () { S.cardTerm = k[0]; renderCards(); }); seg.appendChild(b);
       });
