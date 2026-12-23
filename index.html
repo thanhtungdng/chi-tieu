@@ -38,6 +38,12 @@
   .preview { text-align:right; color:var(--mute); font-size:13px; margin-top:6px; min-height:18px; }
   .check { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--mute); margin-top:6px; }
   .check input { width:18px; height:18px; -webkit-appearance:checkbox; appearance:auto; }
+  .pvrow { display:flex; align-items:center; gap:8px; margin-top:6px; } .pvrow .preview { flex:1; margin-top:0; }
+  .reflink { border:0; background:none; padding:2px 0; font:inherit; font-size:13px; color:var(--mute); text-decoration:underline; text-underline-offset:3px; }
+  .reflink[hidden] { display:none; }
+  .refchip { border:0; background:var(--err-soft); color:var(--err); font:inherit; font-size:13px; font-weight:600; border-radius:8px; padding:3px 9px; }
+  .refund .preview, .refund #amount, .refund #amount::placeholder, .refund .cur { color:var(--err); }
+  .minus { position:absolute; top:50%; transform:translateY(-50%); color:var(--err); font-size:22px; font-weight:700; }
   .seg { display:flex; background:#eef0f3; border-radius:12px; padding:3px; gap:3px; }
   .seg button { flex:1; border:0; background:transparent; padding:10px 6px; border-radius:9px; font:inherit; font-size:15px; color:var(--ink); }
   .seg button.on { background:#fff; color:var(--acc); font-weight:600; box-shadow:0 1px 3px rgba(16,24,40,.12); }
@@ -376,10 +382,10 @@
       <div class="lbl">Số tiền</div>
       <div class="amount-wrap">
         <input id="amount" inputmode="numeric" autocomplete="off" placeholder="0">
-        <span class="cur">đ</span>
+        <span class="cur">đ</span><span class="minus" id="minus" hidden>−</span>
       </div>
-      <div class="preview" id="preview">Gõ 50 = 50.000đ</div>
-      <label class="check" id="negLbl"><input type="checkbox" id="neg"> Khoản hoàn tiền (ghi số âm)</label>
+      <input type="checkbox" id="neg" hidden>
+      <div class="pvrow"><button type="button" class="reflink" id="negLbl">Hoàn tiền</button><button type="button" class="refchip" id="refChip" hidden>Khoản hoàn tiền <b>✕</b></button><div class="preview" id="preview">Gõ 50 = 50.000đ</div></div>
 
       <div id="meterBox" style="padding-top:16px" hidden>
         <div class="lbl">Chỉ số cuối kỳ <i>(không bắt buộc)</i></div>
@@ -741,6 +747,7 @@
     ['negLbl', 'paysLbl', 'pays'].forEach(function (id) { $(id).hidden = on; });
     if (S.edit && S.edit.kind) $('negLbl').hidden = true;
     ['peopleLbl', 'people'].forEach(function (id) { $(id).hidden = on || isMe(); });
+    refundUI();
     if (!on) return false;
     if ($('neg').checked) { $('neg').checked = false; $('amount').dispatchEvent(new Event('input')); }
     var seg = function (box, key, other) {
@@ -820,10 +827,10 @@
   function buildAdd() {
     for (var m = 1; m <= 12; m++) { var o = el('option', null, 'Tháng ' + m); o.value = m; $('month').appendChild(o); }
     $('amount').addEventListener('input', function () {
-      var n = parseAmount(); $('preview').textContent = n ? '= ' + fmt(n) + ' đ' : 'Gõ 50 = 50.000đ'; dropSure();
+      var n = parseAmount(); $('preview').textContent = n ? '= ' + fmt(n) + ' đ' : 'Gõ 50 = 50.000đ'; dropSure(); refundUI();
       if (S.edit && S.edit.kind) meterCalc(false);
     });
-    $('neg').addEventListener('change', function () { $('amount').dispatchEvent(new Event('input')); });
+    $('negLbl').addEventListener('click', function () { setNeg(!$('neg').checked); }); $('refChip').addEventListener('click', function () { setNeg(false); });
     $('desc').addEventListener('input', showSugg); $('desc').addEventListener('focus', showSugg);
     $('desc').addEventListener('blur', function () { $('sugg').hidden = true; });
     $('desc').addEventListener('change', function () {
@@ -870,11 +877,27 @@
     if (!S.rid) S.rid = Date.now().toString(36) + Array.from(crypto.getRandomValues(new Uint8Array(8)), function (x) { return (x % 36).toString(36); }).join('');
     return S.rid;
   }
+  /** Tên nút Lưu theo tình trạng của form. */
+  function btnText() {
+    if ($('neg').checked) return S.edit ? 'Cập nhật khoản hoàn tiền' : 'Lưu khoản hoàn tiền';
+    return S.edit ? saveText() : isMe() ? 'Lưu vào Cá nhân' : 'Lưu vào Gia đình';
+  }
+  /** Hiện rõ khoản hoàn tiền: số đỏ có dấu trừ, nhãn bấm để bỏ, tên nút Lưu. */
+  function refundUI() {
+    var on = $('neg').checked, a = $('amount'), c = refundUI.c || (refundUI.c = document.createElement('canvas').getContext('2d'));
+    $('formCard').classList.toggle('refund', on);
+    $('minus').hidden = $('refChip').hidden = !on;
+    $('negLbl').hidden = on || isMove(S.cat) || !!(S.edit && S.edit.kind);
+    c.font = '700 22px ' + getComputedStyle(a).fontFamily;
+    $('minus').style.right = 38 + c.measureText(a.value || '0').width + 'px';
+    if (!$('save').className) $('save').textContent = btnText();
+  }
+  function setNeg(on) { $('neg').checked = on; $('amount').dispatchEvent(new Event('input')); }
   function saveText() { return S.edit.kind ? 'Lưu ' + S.edit.desc.toLowerCase() + ' tháng ' + S.edit.m : 'Cập nhật'; }
   function dropSure() {
     if (!S.sure && !S.small) return;
     S.sure = false; S.small = 0; $('save').className = ''; msg('');
-    $('save').textContent = S.edit ? saveText() : isMe() ? 'Lưu vào Cá nhân' : 'Lưu vào Gia đình';
+    $('save').textContent = btnText();
   }
   function saveFailed(err) {
     S.busy = false; $('save').disabled = false;
@@ -1030,7 +1053,7 @@
         else msg('Đã lưu ' + fmt(amount) + 'đ · ' + split(c.name).main + (e.to ? ' · ' + nameOf(e.person) + ' → ' + nameOf(e.to) : '') + (payOf(e.pay).card ? ' · đã ghi vào ' + payOf(e.pay).label : ''), 'ok');
         $('amount').value = ''; $('preview').textContent = 'Gõ 50 = 50.000đ'; $('desc').value = ''; $('note').value = '';
         $('month').value = ''; $('neg').checked = false; S.cat = '';
-        renderCats(); renderPeople(); renderData();
+        refundUI(); renderCats(); renderPeople(); renderData();
       }, saveFailed);
   }
 
@@ -1041,7 +1064,7 @@
     $('desc').value = ''; $('note').value = ''; $('month').value = ''; $('neg').checked = false;
     S.cat = ''; S.pay = 'TM/CK'; S.person = localStorage.getItem('person') || 'T'; S.from = 'M'; S.to = 'T';
     setDate(S.data.today); meterForm(null);
-    renderPays(); renderCats(); renderPeople();
+    refundUI(); renderPays(); renderCats(); renderPeople();
   }
 
   function startEdit(r) {
@@ -1066,7 +1089,7 @@
     $('editbar').firstChild.firstChild.data = mt && !r.amount ? 'Đang nhập: ' : 'Đang sửa: ';
     $('editWhat').textContent = mt ? r.desc + ' tháng ' + r.m + '/' + r.year : (r.desc || split(catOf(r.cat).name).main) + ' · ' + r.date + (oldYear(r) ? '/' + r.iso.slice(0, 4) : '');
     $('editbar').hidden = false; $('editActions').hidden = false;
-    $('save').textContent = saveText();
+    refundUI(); $('save').textContent = btnText();
     $('delBtn').textContent = 'Xóa khoản này'; $('delBtn').className = 'del'; $('delBtn').hidden = mt || !!r.formula;
     msg('');
     renderData();
@@ -1091,8 +1114,7 @@
   function endEdit() {
     dropSure(); S.edit = null; S.back = null; S.delArm = false;
     $('editbar').hidden = true; $('editActions').hidden = true;
-    $('save').textContent = isMe() ? 'Lưu vào Cá nhân' : 'Lưu vào Gia đình';
-    resetForm(); renderData(); msg('');
+    resetForm(); $('save').textContent = btnText(); renderData(); msg('');
   }
 
   function del() {
