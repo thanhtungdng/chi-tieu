@@ -1742,6 +1742,7 @@
       if (!x.error && x.limit > 0 && x.debt !== null) {
         var br = el('div', 'mini'), fl = el('span'); fl.style.width = Math.max(0, Math.min(100, x.debt / x.limit * 100)) + '%'; br.appendChild(fl); b.appendChild(br);
         b.appendChild(el('span', null, 'Còn dùng ' + short(x.available)));
+        b.appendChild(el('span', null, 'Hạn mức ' + fmt(x.limit)));
       }
       b.addEventListener('click', function () { S.cardSel = x.code; S.cd = S.cd && S.cd.kind === 'phi' ? newFee(x.code) : null; S.cardTerm = null; renderCards(); }); two.appendChild(b);
     });
