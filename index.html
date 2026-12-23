@@ -100,6 +100,7 @@
   .months::-webkit-scrollbar { display:none; }
   .months button { flex:none; border:1px solid var(--line); background:#fff; border-radius:999px; padding:7px 13px; font:inherit; font-size:14px; color:var(--ink); }
   .months button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .hero .need { margin-top:4px; font-size:20px; font-weight:700; letter-spacing:-.3px; color:var(--err); }
   .hero .big { font-size:30px; font-weight:800; letter-spacing:-.6px; }
   .hero .of { color:var(--mute); font-size:14px; }
   .bar { height:10px; background:#eef0f3; border-radius:99px; overflow:hidden; margin-top:10px; }
@@ -1726,13 +1727,14 @@
     if (S.cd && S.cd.kind === 'sk') { if (c && c.bill && S.cd.code === c.code) { body.appendChild(billCard(c)); return; } S.cd = null; }
     if (S.cd && S.cd.kind === 'vc') { if (S.sum.perks) { body.appendChild(voucherCard(S.sum.perks)); return; } S.cd = null; }
     var sum = function (f) { return good.reduce(function (a, x) { return a + (f(x) || 0); }, 0); }, debt = sum(function (x) { return x.debt; });
-    // Số lớn là số phải trả của kỳ đã chốt; trả hết rồi thì là tổng dư nợ
+    // Số lớn là tổng dư nợ; dòng dưới là số phải trả của kỳ đã chốt, trả hết rồi thì báo đã trả
     var owe = good.filter(dueOf).sort(function (a, b) { return a.due.iso < b.due.iso ? -1 : a.due.iso > b.due.iso ? 1 : 0; }), first = owe[0] && dueOf(owe[0]);
     var same = owe.every(function (x) { return x.due.iso === owe[0].due.iso; }), top = el('div', 'card hero'), two = el('div', 'crd'), sub = el('div', 'hint');
-    top.appendChild(el('div', 'lbl', first ? 'Cần trả' + (same ? ', hạn ' + dm(owe[0].due.iso) : '') : 'Tổng dư nợ'));
-    top.appendChild(el('div', 'big', fmt(first ? sum(function (x) { return x.due && x.due.left; }) : debt) + 'đ'));
-    if (first) { sub.appendChild(el('span', first.cls, same ? left(first.days) : first.text)); sub.appendChild(document.createTextNode(' · Tổng dư nợ ' + fmt(debt) + 'đ')); }
-    else if (good.some(function (x) { return x.due; })) sub.textContent = 'Đã trả hết kỳ trước';
+    top.appendChild(el('div', 'lbl', 'Tổng dư nợ')); top.appendChild(el('div', 'big', fmt(debt) + 'đ'));
+    if (first) {
+      top.appendChild(el('div', 'need', 'Cần trả ' + fmt(sum(function (x) { return x.due && x.due.left; })) + 'đ'));
+      sub.appendChild(el('span', first.cls, (same ? '' : 'Gần nhất: ') + first.text));
+    } else if (good.some(function (x) { return x.due; })) sub.textContent = 'Đã trả hết kỳ trước';
     if (sub.textContent) top.appendChild(sub);
     cards.forEach(function (x) {
       var b = el('button', x === c ? 'on' : ''), due = dueOf(x), done = !x.error && x.due && !due; b.type = 'button'; b.setAttribute('aria-pressed', String(x === c));
@@ -1855,7 +1857,6 @@
     ac.appendChild(no); ac.appendChild(ok); card.appendChild(ac); card.appendChild(er); paint(); show(); return card;
   }
   function dm(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); }
-  function left(d) { return d < 0 ? 'Quá ' + -d + ' ngày' : d ? 'Còn ' + d + ' ngày' : 'Hạn hôm nay'; }
   function day4(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4); }
   function cardItems(c) {
     var card = el('div', 'card'), ul = el('ul', 'list'), tot = el('div', 'ctot'), key = c.code, from = c.items, bill = c.bill;
