@@ -515,15 +515,15 @@
   /* Mã riêng nhớ trên máy (nếu chọn): máy này không phải nhập lại, máy khác vẫn phải nhập. */
   function savedPin() { return localStorage.getItem('mePin') || ''; }
   function forgetPin() { localStorage.removeItem('mePin'); }
-  function call(action, args, ok0, fail0) {
+  function call(action, args, ok0, fail0, bg) {
     // Đổi sổ hoặc khóa trong lúc chờ thì bỏ kết quả về trễ, để số của hai sổ không lẫn nhau
-    var me = isMe(), ep = epoch, same = function (f) { return function (x) { if (epoch === ep) f(x); }; }, ok = same(ok0), fail = same(fail0);
+    var me = bg ? bg === 'me' : isMe(), ep = epoch, same = function (f) { return function (x) { if (epoch === ep) f(x); }; }, ok = same(ok0), fail = same(fail0);
     var ctl = window.AbortController ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 60000);
     fetch(apiUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // text/plain để không bị chặn CORS
-      body: JSON.stringify({ key: apiKey(), pin: me ? pin : undefined, action: me ? 'me' + action.charAt(0).toUpperCase() + action.slice(1) : action, args: args || {} }),
+      body: JSON.stringify({ key: apiKey(), pin: me ? (bg ? savedPin() : pin) : undefined, action: me ? 'me' + action.charAt(0).toUpperCase() + action.slice(1) : action, args: args || {} }),
       redirect: 'follow',
       signal: ctl ? ctl.signal : undefined,
     }).then(function (r) {
@@ -533,6 +533,7 @@
       clearTimeout(timer);
       if (res && res.ok) return ok(res.data);
       if (epoch !== ep) return;
+      if (bg) { if (res && res.pin && /^Sai/.test(res.error)) forgetPin(); fail(new Error((res && res.error) || 'Lỗi không rõ')); return; }
       if (res && res.pin) { S.busy = false; $('save').disabled = $('delBtn').disabled = false; 
         if (/^Sai/.test(res.error)) forgetPin();   // mã đã đổi trong file; đang bị khóa tạm thì vẫn giữ mã đã nhớ
         pin = ''; showLock(res.error); return;
@@ -579,7 +580,7 @@
     if (S.data && built && $('lock').hidden) endEdit();
     KEYS.forEach(function (k) { kept[S.book][k] = S[k]; S[k] = kept[b][k]; });
     ['sumBody', 'repBody', 'cardBody', 'editWhat', 'recent', 'sugg'].forEach(function (id) { $(id).textContent = ''; });   // không để số của sổ trước nằm lại trên trang
-    S.book = b; S.rid = ''; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.lvEdit = false; S.cd = null; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
+    S.book = b; S.rid = ''; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.fresh = {}; S.lvEdit = false; S.cd = null; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
     if (S.sumMonth === undefined) S.sumMonth = null;
     if (!S.hist) S.hist = {};
     document.body.className = b === 'me' ? 'me' : '';
@@ -594,6 +595,7 @@
     ['tab-add', 'tab-sum', 'tab-rep', 'tab-card', 'nav', 'lock'].forEach(function (id) { $(id).hidden = true; });
     $('title').className = ''; $('title').textContent = 'Chi tiêu ' + kept.fam.data.year;
     var box = $('loading'); box.hidden = false; box.textContent = 'Đang tải…';
+    loadSummary();
     call('init', {}, function (d) { S.data = d; openBook(); }, function (e) {
       box.textContent = 'Lỗi: ' + e.message; box.appendChild(el('br'));
       var b = el('button', 'undo', 'Thử lại'); b.type = 'button'; b.addEventListener('click', loadMe); box.appendChild(b);
@@ -604,8 +606,15 @@
     var me = isMe();
     ['peopleLbl', 'people', 'month', 'monthLbl', 'resetKey'].forEach(function (id) { $(id).hidden = me; });
     $('lockNow').hidden = !me; $('lockNow').textContent = savedPin() ? 'Khóa và bỏ nhớ mã trên máy này' : 'Khóa phần cá nhân ngay'; $('moreLbl').textContent = me ? '+ Ghi chú' : '+ Ghi chú, tháng ghi sổ';
-    endEdit(); showTab(curTab); prefetchSummary(300);
+    endEdit(); showTab(curTab); if (S.sumStale && !sumLoading) prefetchSummary(300);
     freshNote(''); if (!me && famOld) refresh();
+  }
+  /** Máy đã nhớ mã riêng: tải sẵn sổ Cá nhân vào bộ nhớ (không lưu xuống máy), bấm Cá nhân là hiện ngay. */
+  function preloadMe() {
+    if (isMe() || !savedPin() || kept.me.data || !(S.data && S.data.me)) return;
+    var got = {}, put = function () { if (!isMe() && savedPin() && !kept.me.data && got.data && got.sum) { kept.me.data = got.data; kept.me.sum = got.sum; } };
+    call('init', {}, function (d) { got.data = d; put(); }, function () {}, 'me');
+    call('summary', {}, function (d) { got.sum = d; put(); }, function () {}, 'me');
   }
   function showLock(err) {
     $('bookbar').hidden = false; document.body.className = 'me';
@@ -2443,14 +2452,15 @@
   /** Tải dữ liệu mới mà không đụng tới những gì đang gõ trong form. */
   function refresh() {
     var was = S.data; famOld = true; freshNote('Đang cập nhật dữ liệu…');
+    loadSummary();   // tải cùng lúc với init, không chờ nhau
     call('init', {}, function (d) {
-      famOld = false; freshNote('');
+      famOld = false; freshNote(''); preloadMe();
       if (S.data !== was) return;   // trong lúc chờ đã lưu, sửa hoặc xóa: dữ liệu đang có mới hơn
       var day = $('date').value === was.today && d.today !== was.today;
-      S.data = d; S.sumStale = true;
+      S.data = d; if (d.opened) S.sumStale = true;
       if (day && !S.edit) setDate(d.today);
       renderPays(); renderCats(); renderPeople(); renderData(); showNews(d); showBar();
-      if (onSumTab()) loadSummary(); else prefetchSummary(300);
+      if (d.opened) prefetchSummary(10); else if (S.sumStale) loadSummary(); else if (onSumTab()) showSummary();
     }, function (err) { freshNote('Chưa tải được dữ liệu mới. ' + (err.message || err), true); });
   }
   function start() {
