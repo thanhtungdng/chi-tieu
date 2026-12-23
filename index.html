@@ -100,7 +100,8 @@
   .months::-webkit-scrollbar { display:none; }
   .months button { flex:none; border:1px solid var(--line); background:#fff; border-radius:999px; padding:7px 13px; font:inherit; font-size:14px; color:var(--ink); }
   .months button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
-  .hero .need { margin-top:4px; font-size:20px; font-weight:700; letter-spacing:-.3px; color:var(--err); }
+  .hint.need { margin-top:4px; font-size:14px; color:var(--ink); white-space:nowrap; } .hint.need b { font-size:16px; color:var(--err); } .hint.need span { font-size:13px; color:var(--mute); }
+  @media (max-width:365px) { .hint.need { font-size:12px; letter-spacing:-.2px; } .hint.need b { font-size:14px; } .hint.need span { font-size:11.5px; } }
   .hero .big { font-size:30px; font-weight:800; letter-spacing:-.6px; }
   .hero .of { color:var(--mute); font-size:14px; }
   .bar { height:10px; background:#eef0f3; border-radius:99px; overflow:hidden; margin-top:10px; }
@@ -1732,8 +1733,8 @@
     var same = owe.every(function (x) { return x.due.iso === owe[0].due.iso; }), top = el('div', 'card hero'), two = el('div', 'crd'), sub = el('div', 'hint');
     top.appendChild(el('div', 'lbl', 'Tổng dư nợ')); top.appendChild(el('div', 'big', fmt(debt) + 'đ'));
     if (first) {
-      top.appendChild(el('div', 'need', 'Cần trả ' + fmt(sum(function (x) { return x.due && x.due.left; })) + 'đ'));
-      sub.appendChild(el('span', first.cls, (same ? '' : 'Gần nhất: ') + first.text));
+      sub.className = 'hint need'; sub.appendChild(document.createTextNode('Cần trả ')); sub.appendChild(el('b', null, fmt(sum(function (x) { return x.due && x.due.left; })) + 'đ'));
+      sub.appendChild(el('span', first.cls, ' · ' + (same ? 'h' : 'gần nhất h') + first.text.slice(1)));
     } else if (good.some(function (x) { return x.due; })) sub.textContent = 'Đã trả hết kỳ trước';
     if (sub.textContent) top.appendChild(sub);
     cards.forEach(function (x) {
