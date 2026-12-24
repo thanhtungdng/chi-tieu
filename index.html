@@ -1593,7 +1593,7 @@
     var fixed = {}, lock = {}, val = {}, spent = {}, ins = {}, note = {}, locks = {}, on = false, ul = el('ul', 'list bged');
     (s.catFixed || []).forEach(function (k) { fixed[k] = lock[k] = 1; });
     var share = function (k) { return s.catShare[k] || 0; }, extra = s.catSeason[mi] || {};
-    var num = function (i) { var n = Number(i.value.replace(/[^\d]/g, '')) || 0; return n < 10000 ? n * 1000 : n; };   // gõ 500 = 500.000đ, 6500 = 6.500.000đ
+    var num = function (i) { var n = Number(i.value.replace(/[^\d]/g, '')) || 0; return n < 10000 || (n < 100000 && n * 1000 <= budget) ? n * 1000 : n; };   // gõ như ô dự chi: 500 = 500.000đ, 12000 = 12 triệu; 30.000 mà 30 triệu quá dự chi tháng thì hiểu là 30.000đ
     var sum = function () { return keys.reduce(function (a, k) { return a + val[k]; }, 0); };
     var floorOf = function (k) { return Math.min(val[k], Math.max(0, spent[k])); };
     var bal = el('div', 'bal'), r1 = el('div', 'r1'), br = el('div', 'bar'), bf = el('span'), r2 = el('div', 'r2'), msg = el('span'), again = el('button', null, 'Chia lại theo gợi ý'), ok = el('button', 'ok', 'Lưu mức'), er = el('div', 'hint over1');
@@ -1911,7 +1911,7 @@
     return card;
   }
   /** Bấm một khoản ở sổ thẻ: dòng app ghi riêng cho thẻ thì sửa ngay tại đây, khoản chi thì mở form sửa ở tab Nhập, còn lại chỉ rõ sửa ở đâu. */
-  function openItem(c, x, mid) {
+  function openItem(c, x, mid, got) {
     var id = x.id || '', kind = id.indexOf('the-phi-') === 0 ? 'phi' : x.kind, ev;
     if (id.indexOf('the-bu-') === 0) kind = 'bu';
     // Hoàn tiền thẻ có phần ghi cho CH: máy chủ từ bản 23 mới cho biết khoản nào đã ghi
@@ -1920,14 +1920,22 @@
       S.cd = { code: c.code, kind: kind, edit: x, amount: fmt(x.amount), date: x.iso, rid: '', note: kind === 'ho' ? x.desc.replace(/^Chi hộ(: )?/, '') : kind === 'phi' ? x.desc : '', book: kind === 'back' && x.ch ? 'fam' : '' };
       renderCards(); window.scrollTo(0, 0); return;
     }
-    ev = (x.part === 'me') === isMe() && x.part ? findEvent(function (e) { return e.pay === c.code && e.iso === x.iso && e.amount === (x.kind === 'back' ? -x.amount : x.amount) && e.desc === (isMe() ? x.desc.replace(/^Cá nhân(: )?/, '') : x.desc); }) : null;
+    var mine = (x.part === 'me') === isMe() && !!x.part, same = function (e) { return e.pay === c.code && e.iso === x.iso && e.amount === (x.kind === 'back' ? -x.amount : x.amount) && e.desc === (isMe() ? x.desc.replace(/^Cá nhân(: )?/, '') : x.desc); };
+    ev = mine ? findEvent(same) || (got && findEvent(same, got)) : null;
     if (ev) { editFromSum(ev); S.back.tab = 'card'; return; }
-    var old = mid.querySelector('.over1'); if (old) { old.remove(); return; }
+    var old = mid.querySelector('.over1'), was = Math.min(+x.iso.slice(0, 4), S.data.year - 1);
+    if (old) { old.remove(); if (!got) return; }
+    // Đầu năm, thẻ còn khoản của năm trước: tải số năm đó rồi mở form
+    if (mine && !got && S.sum.years.indexOf(was) >= 0) {
+      var wait = el('div', 'hint over1', 'Đang mở…'); mid.appendChild(wait);
+      call('year', { year: was }, function (d) { if (document.contains(wait) && !$('tab-card').hidden && !S.cd) openItem(c, x, mid, d); }, function (e) { wait.textContent = e.message; });
+      return;
+    }
     mid.appendChild(el('div', 'hint over1', x.part === 'me' && !isMe() ? 'Khoản Cá nhân: bấm Cá nhân ở đầu trang rồi mở lại tab Thẻ để sửa.' : x.part === 'fam' && isMe() ? 'Khoản Gia đình: bấm Gia đình ở đầu trang rồi mở lại tab Thẻ để sửa.' :
       x.id ? 'Cần dán Code.gs bản 23 mới sửa được khoản hoàn tiền này.' : x.part ? 'Tìm khoản này ở tab Tổng hợp, năm ' + x.iso.slice(0, 4) + ', để sửa.' : 'Khoản này không nhập từ app. Sửa trong Google Sheet' + (x.row ? ', sheet thẻ ' + c.code + ', dòng ' + x.row : '') + '.'));
   }
-  /** Khoản chi trong năm đang xem khớp điều kiện, null nếu không thấy. */
-  function findEvent(ok) { var hit = null; ((S.sum && S.sum.events) || []).some(function (m) { return m.some(function (e) { if (e.row && ok(e)) hit = e; return hit; }); }); return hit; }
+  /** Khoản chi trong năm nay (hoặc trong from, số của một năm) khớp điều kiện, null nếu không thấy. */
+  function findEvent(ok, from) { var hit = null; (((from || S.sum) && (from || S.sum).events) || []).some(function (m) { return m.some(function (e) { if (e.row && ok(e)) hit = e; return hit; }); }); return hit; }
   function itemNote(c, x) {
     return [dm(x.iso), x.part === 'fam' ? 'Gia đình' : x.part === 'me' && x.desc !== 'Cá nhân' ? 'Cá nhân' : '', x.t === 0 && x.iso <= c.bill.close ? 'chuyển từ kỳ trước' : x.t === -1 && x.iso > c.bill.close ? 'tính vào kỳ trước' : ''].filter(Boolean).join(' · ');
   }
