@@ -161,6 +161,10 @@
   .idle { color:var(--mute); font-size:12.5px; margin-top:2px; }
   .ver { color:var(--mute); font-size:12.5px; margin-top:4px; }
   #fixAsk { margin-top:10px; padding:12px; border-radius:12px; background:var(--acc-soft); font-size:14px; } #fixAsk .actions { margin-top:10px; } #fixAsk.need { box-shadow:0 0 0 2px var(--err); }
+  .fyr.evg .y { width:104px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .evs button.on { background:var(--acc); border-color:var(--acc); color:var(--on); font-weight:600; } #evNew { margin-top:8px; }
+  .evon { margin-top:14px; font-size:14px; color:var(--mute); text-align:center; } .evon b { color:var(--ink); } .evon button { border:0; background:none; color:var(--acc); font:inherit; font-weight:600; padding:4px 8px; }
+  .evl { display:flex; width:100%; align-items:center; gap:10px; border:0; border-top:1px solid var(--line); background:none; font:inherit; color:var(--ink); padding:12px 0; text-align:left; } .evl:first-of-type { border-top:0; } .evl .grow { flex:1; min-width:0; }
   #msg .fix { display:block; width:100%; margin-top:10px; padding:13px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); font:inherit; font-weight:600; }
   .foot { text-align:center; margin:4px 0 12px; }
   .foot #csvSave { border-radius:12px; background:var(--acc); color:var(--on); text-decoration:none; font-size:15px; font-weight:600; padding:10px 22px; margin:8px 0; } .foot #csvSave[hidden] { display:none; }
@@ -494,13 +498,17 @@
       </div>
 
       <details>
-        <summary id="moreLbl">+ Ghi chú, tháng ghi sổ</summary>
+        <summary id="moreLbl">+ Ghi chú, sự kiện, tháng ghi sổ</summary>
+        <div class="lbl">Sự kiện</div>
+        <div class="fills evs" id="evs"></div>
+        <input id="evNew" autocomplete="off" maxlength="40" placeholder="VD: Tết 2027, Đà Lạt 4/2027" aria-label="Tên sự kiện mới" hidden>
         <div class="lbl">Ghi chú</div>
         <input id="note" autocomplete="off">
         <div class="lbl" id="monthLbl">Tháng ghi sổ (chỉ khi khác tháng của ngày)</div>
         <select id="month"><option value="">Theo ngày</option></select>
       </details>
 
+      <div class="evon" id="evOn" hidden>🏷️ Đang gắn: <b id="evName"></b><button type="button" id="evOff">Bỏ ✕</button></div>
       <button id="save" type="button">Lưu vào Gia đình</button>
       <div class="actions" id="editActions" hidden>
         <button type="button" id="delBtn" class="del">Xóa khoản này</button>
@@ -690,7 +698,7 @@
     if (S.data && built && $('lock').hidden) endEdit();
     KEYS.forEach(function (k) { kept[S.book][k] = S[k]; S[k] = kept[b][k]; });
     ['sumBody', 'repBody', 'cardBody', 'editWhat', 'recent', 'sugg'].forEach(function (id) { $(id).textContent = ''; });   // không để số của sổ trước nằm lại trên trang
-    csvReset(); qFree(); S.book = b; S.rid = ''; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.fresh = {}; S.lvEdit = false; S.cd = null; S.find = null; $('findBox').textContent = ''; $('findBtn').hidden = true; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
+    csvReset(); qFree(); S.ev = ''; S.evKeep = undefined; evNames = []; S.book = b; S.rid = ''; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.fresh = {}; S.lvEdit = false; S.cd = null; S.find = null; $('findBox').textContent = ''; $('findBtn').hidden = true; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
     if (S.sumMonth === undefined) S.sumMonth = null;
     if (!S.hist) S.hist = {};
     document.body.className = b === 'me' ? 'me' : '';
@@ -962,6 +970,9 @@
     $('month').addEventListener('change', function () { dropSure(); askFix(); });
     $('save').addEventListener('click', save);
     $('editCancel').addEventListener('click', function () { doneEdit(); });
+    $('evNew').addEventListener('change', function () { var v = $('evNew').value.replace(/#/g, '').replace(/\s+/g, ' ').trim(); $('evNew').value = ''; $('evNew').hidden = true; if (v) setEv(v); });
+    $('evOff').addEventListener('click', function () { setEv(''); });
+    $('formCard').querySelector('details').addEventListener('toggle', renderEv);
     $('cancelBtn').addEventListener('click', function () { doneEdit(); });
     $('delBtn').addEventListener('click', del);
     setDate(S.data.today);
@@ -1080,9 +1091,9 @@
   }
   /** Chuyển form sang dòng có sẵn của tháng, để không bị tính hai lần. */
   function toMeter(hit) {
-    var iso = $('date').value, typed = parseAmount(), pay = S.pay, person = S.person, note = $('note').value;
+    var iso = $('date').value, typed = parseAmount(), pay = S.pay, person = S.person, note = $('note').value, ev = S.ev;
     startEdit(hit);
-    if (!hit.old && !hit.paid) { S.pay = pay; S.person = person; $('note').value = note; renderPays(); renderPeople(); setPaid(true); if (iso) setDate(iso); }
+    if (!hit.old && !hit.paid) { S.pay = pay; S.person = person; $('note').value = note; if (ev) setEv(ev); renderPays(); renderPeople(); setPaid(true); if (iso) setDate(iso); }
     if (typed > 0) { $('amount').value = String(typed); $('amount').dispatchEvent(new Event('input')); }
     msg(hit.paid ? hit.desc + ' tháng ' + hit.m + ' đã thanh toán ' + fmt(hit.amount) + 'đ. Lưu sẽ thay số cũ.' : 'Đang nhập cho dòng ' + hit.desc + ' có sẵn của tháng ' + hit.m, hit.paid ? 'warn' : 'ok');
   }
@@ -1120,7 +1131,7 @@
     S.badIndex = '';
     ['descLbl', 'desc', 'negLbl', 'catsLbl', 'cats'].forEach(function (id) { $(id).hidden = on; });
     ['monthLbl', 'month'].forEach(function (id) { $(id).hidden = on || isMe(); });
-    $('moreLbl').textContent = on ? '+ Ghi chú' : isMe() ? '+ Ghi chú' : '+ Ghi chú, tháng ghi sổ';
+    $('moreLbl').textContent = on || isMe() ? '+ Ghi chú, sự kiện' : '+ Ghi chú, sự kiện, tháng ghi sổ';
     if (!on) return;
     if (r.index === undefined) { $('lateNo').textContent = 'Chỉ tháng ' + r.m; setLater(false); return; }
     $('mtIndex').value = r.index === null ? '' : String(r.index);
@@ -1171,7 +1182,7 @@
     if (!S.sure && oldYear(r)) { askSure((odd ? odd + ' ' : '') + 'Khoản này thuộc năm ' + r.year + '. Sửa sẽ làm đổi số của năm đó. Bấm lại để xác nhận.'); return; }
     S.busy = true; $('save').disabled = true; msg('Đang lưu…');
     sendEdit('fixed', r, { row: r.row, expect: expectOf(r), paid: S.paid, amount: amount, index: r.index === undefined ? '' : indexVal(), later: r.index === undefined && S.later && r.m < 12,
-      entry: { date: $('date').value, pay: S.pay, person: S.person, note: $('note').value }, confirm: !!S.sure }, function (d) {
+      entry: { date: $('date').value, pay: S.pay, person: S.person, note: noteVal() }, confirm: !!S.sure }, function (d) {
         S.busy = false; $('save').disabled = false; S.data = d; S.sumStale = true; prefetchSummary(10);
         doneEdit(true, d.warn); msg(d.warn ? 'Đã lưu. ' + d.warn : 'Đã lưu', d.warn ? 'err' : 'ok');
       }, saveFailed);
@@ -1205,7 +1216,7 @@
     if (!$('date').value) { msg('Chọn ngày', 'err'); return; }
     if (isSmall(amount)) { askSmall(amount); return; }
     var e = { amount: amount, desc: $('desc').value, cat: S.cat, person: S.person, pay: S.pay,
-              date: $('date').value, note: $('note').value, month: $('month').value };
+              date: $('date').value, note: noteVal(), month: $('month').value };
     if (isMove(S.cat)) { e.person = S.from; e.to = S.to; e.pay = 'TM/CK'; e.amount = Math.abs(amount); }
     var odd = oddText(amount), twin = S.edit ? null : twinHere(e);
     if (twin) odd += (odd ? ' ' : '') + 'Đã có khoản giống: ' + twinText(twin) + '.';
@@ -1236,6 +1247,35 @@
         else msg('Đã lưu ' + fmt(amount) + 'đ · ' + split(c.name).main + (e.to ? ' · ' + nameOf(e.person) + ' → ' + nameOf(e.to) : '') + (payOf(e.pay).card ? ' · đã ghi vào ' + payOf(e.pay).label : ''), 'ok');
         clearEntry(); renderData();
       }, saveFailed);
+  }
+  /* ---------------- Sự kiện ----------------
+     Một dịp như Tết hay chuyến đi thường trải trên nhiều nhóm. Tên sự kiện ghi ở cuối ô Ghi chú, dạng "#Tết 2027", nên không cần thêm cột trong sheet
+     và gõ tay trong sheet cũng được. Tổng của từng sự kiện xem ở màn Tìm. */
+  function evOf(note) { var m = /(?:^|\s)#([^#]+)$/.exec(note || ''); return m ? m[1].trim() : ''; }
+  function evCut(note) { return evOf(note) ? note.replace(/(?:^|\s)#[^#]+$/, '').trim() : note || ''; }
+  function noteVal() { var t = $('note').value.trim(); return S.ev ? (t ? t + ' ' : '') + '#' + S.ev : t; }
+  /** Các sự kiện đã dùng, mới nhất trước: { name, n, sum, from, to }. */
+  function evList() {
+    var by = {}, add = function (x) {
+      var k = evOf(x.note); if (!k) return;
+      var o = by[k.toLowerCase()] || (by[k.toLowerCase()] = { name: k, n: 0, sum: 0, from: x.iso, to: x.iso });
+      o.n++; o.sum += x.amount; if (x.iso < o.from) o.from = x.iso; if (x.iso > o.to) o.to = x.iso;
+    };
+    var ys = S.sum ? [S.sum] : []; Object.keys(S.hist || {}).forEach(function (y) { if (S.hist[y] && +y < S.data.year) ys.push(S.hist[y]); });
+    ys.forEach(function (d) { (d.events || []).forEach(function (l) { l.forEach(add); }); });
+    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return a.to < b.to ? 1 : a.to > b.to ? -1 : 0; });
+  }
+  function setEv(name) { S.ev = name; if (name && evNames.indexOf(name) < 0) evNames.unshift(name); renderEv(); }
+  var evNames = [];   // vừa đặt trong lần mở app này, có thể chưa có khoản nào
+  function renderEv() {
+    var box = $('evs'), seen = {}, list = evNames.concat(evList().map(function (x) { return x.name; })).filter(function (k) { var l = k.toLowerCase(); return seen[l] ? false : seen[l] = true; }).slice(0, 6);
+    if (S.ev && list.indexOf(S.ev) < 0) list.unshift(S.ev);
+    box.textContent = '';
+    list.concat('').forEach(function (k) {
+      var b = el('button', k && k === S.ev ? 'on' : '', k || '+ Mới'); b.type = 'button'; if (k) b.setAttribute('aria-pressed', String(k === S.ev));
+      b.addEventListener('click', function () { if (k) setEv(k === S.ev ? '' : k); else { $('evNew').hidden = false; $('evNew').focus(); } }); box.appendChild(b);
+    });
+    $('evOn').hidden = !S.ev; $('evName').textContent = S.ev || '';
   }
   /** Lưu xong: xóa nội dung vừa nhập, giữ ngày, cách trả và người chi để nhập tiếp. */
   function clearEntry() {
@@ -1374,7 +1414,7 @@
           qDrop(e.rid); renderData(); qShow();
           if (!x.err && x.tries) msg('Đã bỏ khoản chờ gửi. Nếu lần gửi trước đã tới máy chủ thì khoản này sẽ hiện ở Gần đây, xóa ở đó.', 'warn');
         };
-        (x.hold ? [['Thôi sửa', function () { resetForm(); qFree(); pump(); }]] : (x.err ? [['Gửi lại', resend]] : []).concat([['Sửa', function () { qEdit(x); }], ['Bỏ', drop]])).forEach(function (k) {
+        (x.hold ? [['Thôi sửa', function () { setEv(''); resetForm(); qFree(); pump(); }]] : (x.err ? [['Gửi lại', resend]] : []).concat([['Sửa', function () { qEdit(x); }], ['Bỏ', drop]])).forEach(function (k) {
           var b = el('button', 'undo', k[0]); b.type = 'button'; b.addEventListener('click', function () { k[1](b); }); a.appendChild(b);
         });
         mid.appendChild(a);
@@ -1389,7 +1429,7 @@
     if (S.busy || S.edit || $('amount').value || $('desc').value) { msg('Lưu hoặc xóa phần đang nhập trước, rồi bấm Sửa.', 'warn'); window.scrollTo(0, 0); return; }
     if (sending === x.e.rid) return;
     var e = x.e; qFree(); qSet(e.rid, { hold: true }); resetForm(); S.rid = e.rid;   // giữ mã cũ: lỡ máy chủ đã ghi rồi thì cũng không thành hai dòng
-    $('amount').value = String(Math.abs(e.amount)); $('neg').checked = e.amount < 0; $('desc').value = e.desc; $('note').value = e.note; $('month').value = e.month || '';
+    $('amount').value = String(Math.abs(e.amount)); $('neg').checked = e.amount < 0; $('desc').value = e.desc; $('note').value = evCut(e.note); setEv(evOf(e.note)); $('month').value = e.month || '';
     S.cat = e.cat; S.pay = e.pay; if (e.to) { S.from = e.person; S.to = e.to; } else S.person = e.person;
     if (e.note || e.month) $('formCard').querySelector('details').open = true;
     setDate(e.date); $('amount').dispatchEvent(new Event('input')); renderPays(); renderCats(); renderPeople(); renderData(); qShow(); window.scrollTo(0, 0);
@@ -1401,7 +1441,7 @@
   function resetForm() {
     $('amount').value = ''; $('amount').disabled = false; $('preview').textContent = 'Gõ 50 = 50.000đ';
     $('desc').value = ''; $('note').value = ''; $('month').value = ''; $('neg').checked = false;
-    S.cat = S.single = ''; S.pay = 'TM/CK'; S.person = localStorage.getItem('person') || 'T'; S.from = 'M'; S.to = 'T';
+    renderEv(); S.cat = S.single = ''; S.pay = 'TM/CK'; S.person = localStorage.getItem('person') || 'T'; S.from = 'M'; S.to = 'T';
     setDate(S.data.today); meterForm(null);
     refundUI(); renderPays(); renderCats(); renderPeople();
   }
@@ -1418,9 +1458,9 @@
     $('amount').value = r.amount ? String(Math.abs(r.amount)) : '';
     $('amount').disabled = !!r.formula && !mt;
     $('preview').textContent = !r.amount ? 'Gõ 50 = 50.000đ' : r.formula && !mt ? 'Tính tự động từ chỉ số ở sheet tháng, không sửa hay xóa ở đây' : '= ' + fmt(r.amount) + ' đ';
-    $('note').value = r.note || '';
+    if (S.evKeep === undefined) S.evKeep = S.ev || ''; $('note').value = evCut(r.note); setEv(evOf(r.note));
     $('month').value = r.month || '';
-    if (r.note || r.month) $('formCard').querySelector('details').open = true;
+    if (evCut(r.note) || r.month) $('formCard').querySelector('details').open = true;
     S.pay = payOf(r.pay) ? r.pay : 'TM/CK';
     if (r.to) { S.from = r.person; S.to = r.to; } else S.person = r.person || S.person;
     S.cat = r.cat;
@@ -1453,6 +1493,7 @@
     showTab(b.tab || 'sum'); window.scrollTo(0, b.y);
   }
   function endEdit() {
+    if (S.evKeep !== undefined) { S.ev = S.evKeep; S.evKeep = undefined; }
     dropSure(); S.edit = null; S.back = null; S.delArm = false;
     $('editbar').hidden = true; $('editActions').hidden = true;
     resetForm(); $('save').textContent = btnText(); renderData(); msg(''); $('findBtn').hidden = !S.data || curTab === 'card' || !!S.find;
@@ -1589,7 +1630,7 @@
     if (hiddenAt && Date.now() - hiddenAt > 600000 && S.data && !isNow()) { S.viewYear = null; S.sumMonth = null; S.repMonth = S.boMonth = null; S.cmpMonth = undefined; if (onSumTab()) showSummary(); }
     fixCard();
     if (qGet().length) { qWait = 0; pump(); }   // iPhone ngắt mạng của app chạy nền: gửi tiếp khi mở lại
-    if (hiddenAt && Date.now() - hiddenAt > 600000 && S.data && built && !S.edit && !S.rid && !S.cat && !['amount', 'desc', 'note', 'month'].some(function (id) { return $(id).value; })) setDate(isoOf(new Date()));   // form trống: về hôm nay
+    if (hiddenAt && Date.now() - hiddenAt > 600000 && S.data && built && !S.edit && !S.rid && !S.cat && !['amount', 'desc', 'note', 'month'].some(function (id) { return $(id).value; })) { setDate(isoOf(new Date())); setEv(''); }   // form trống: về hôm nay
     if (!newDay() && hiddenAt && Date.now() - hiddenAt > 600000) reloadAll();
   });
   /* App để mở qua đêm: "hôm nay" phải theo ngày thật, không theo lần tải trước. */
@@ -2482,6 +2523,7 @@
   function fwords(t) { return ' ' + t.normalize('NFC').toLowerCase().replace(/[^a-z0-9\u00c0-\u1ef9]+/g, ' ').trim(); }
   /** Đủ mọi từ, khớp từ đầu từ; gõ không dấu thì bỏ qua dấu. Từ là số thì khớp cả số tiền: 350 hoặc 350.000. */
   function findTest(q) {
+    if (q.charAt(0) === '#') { var k = q.slice(1).trim().toLowerCase(); return k ? function (x) { return evOf(x.note).toLowerCase() === k; } : null; }
     var list = q.trim().split(/\s+/).map(function (w) {
       var n = /^\d[\d.,]*k?$/i.test(w) ? Number(w.replace(/\D/g, '')) * (/k$/i.test(w) ? 1000 : 1) : 0, t = fwords(w);
       return { t: t, plain: flat(t) === t, n: n };
@@ -2498,7 +2540,17 @@
     out.textContent = '';
     if (f.err) { var eb = el('div', 'hint over1', 'Chưa tải đủ các năm: ' + f.err + ' '), rb = el('button', 'undo', 'Thử lại'); rb.type = 'button'; rb.addEventListener('click', function () { f.err = ''; findRows(); }); eb.appendChild(rb); out.appendChild(eb); }
     else if (d.wait.length || !S.sum) out.appendChild(el('div', 'hint', 'Đang tải ' + (d.wait.length ? 'năm ' + d.wait.join(', ') : '') + '…'));
-    if (!test) { out.appendChild(el('div', 'hint', 'VD: shopee, tien dien, 350.000. Gõ không dấu cũng được.')); return; }
+    if (!test) { out.appendChild(el('div', 'hint', 'VD: shopee, tien dien, 350.000. Gõ không dấu cũng được.'));
+      var evs = evList(); if (!evs.length) return;
+      var ec = el('div', 'card'); ec.appendChild(el('div', 'lbl', 'Sự kiện'));
+      evs.forEach(function (o) {
+        var b = el('button', 'evl'), g = el('span', 'grow'), dm2 = function (i) { return i.slice(8, 10) + '/' + i.slice(5, 7); }; b.type = 'button';
+        g.appendChild(el('div', 't1', o.name)); g.appendChild(el('div', 't2', o.n + ' khoản · ' + (o.from === o.to ? '' : dm2(o.from) + ' đến ') + dm2(o.to) + '/' + o.to.slice(0, 4)));
+        b.appendChild(g); b.appendChild(el('div', 'amt', fmt(o.sum)));
+        b.addEventListener('click', function () { f.q = '#' + o.name; f.year = 0; f.cat = ''; f.n = 30; showFind(); }); ec.appendChild(b);
+      });
+      out.appendChild(ec); return;
+    }
     var skip = {}; (isMe() ? [] : S.data.fixed || []).forEach(function (x) { if (!x.old && !x.paid) skip[x.row] = 1; });   // khoản cố định chưa trả thì chưa phải khoản chi
     var all = []; d.have.forEach(function (h) { h[1].events.forEach(function (l) { l.forEach(function (x) { if (!skip[x.row] && test(x)) all.push(Object.assign({ yr: h[0] }, x)); }); }); });
     if (!all.length) { out.appendChild(el('div', 'empty', d.wait.length ? 'Chưa thấy, đang tìm tiếp…' : 'Không có khoản nào khớp')); return; }
@@ -2516,6 +2568,14 @@
     }
     var hero = el('div', 'card hero'); hero.appendChild(el('div', 'lbl', hit.length + ' khoản' + (f.year ? ' năm ' + f.year : ''))); hero.appendChild(el('div', 'big', fmt(sum(hit)) + 'đ'));
     var ys = d.have.map(function (h) { var l = inC.filter(function (x) { return x.yr === h[0]; }); return { y: h[0], n: l.length, v: sum(l) }; }).filter(function (o) { return o.n; }), top = Math.max.apply(null, ys.map(function (o) { return o.v; }).concat(1));
+    var ev = f.q.charAt(0) === '#';
+    if (ev) {
+      var gs = codes.map(function (c) { return { c: c, v: sum(inY.filter(function (x) { return x.cat === c; })) }; }).sort(function (a, b) { return b.v - a.v; }), gt = Math.max.apply(null, gs.map(function (o) { return o.v; }).concat(1));
+      gs.forEach(function (o) {
+        var b = el('div', 'fyr evg'), tr = el('span', 'tr'), s = el('span'); s.style.width = Math.max(0, o.v / gt * 100) + '%'; tr.appendChild(s);
+        b.appendChild(el('span', 'y', catOf(o.c).icon + ' ' + split(catOf(o.c).name).main)); b.appendChild(tr); b.appendChild(el('b', null, short(o.v))); hero.appendChild(b);
+      });
+    }
     if (ys.length > 1 || f.year) ys.forEach(function (o) {
       var b = el('button', 'fyr' + (f.year ? f.year === o.y ? ' on' : ' off' : '')), tr = el('span', 'tr'), s = el('span'); b.type = 'button'; b.setAttribute('aria-pressed', String(f.year === o.y));
       s.style.width = Math.max(0, o.v / top * 100) + '%'; tr.appendChild(s); b.appendChild(el('span', 'y', o.y)); b.appendChild(tr); b.appendChild(el('b', null, short(o.v))); b.appendChild(el('i', null, o.n + ' khoản'));
