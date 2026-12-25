@@ -162,6 +162,7 @@
   #fixAsk { margin-top:10px; padding:12px; border-radius:12px; background:var(--acc-soft); font-size:14px; } #fixAsk .actions { margin-top:10px; } #fixAsk.need { box-shadow:0 0 0 2px var(--err); }
   #msg .fix { display:block; width:100%; margin-top:10px; padding:13px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); font:inherit; font-weight:600; }
   .foot { text-align:center; margin:4px 0 12px; }
+  .foot #csvSave { border-radius:12px; background:var(--acc); color:var(--on); text-decoration:none; font-size:15px; font-weight:600; padding:10px 22px; margin:8px 0; } .foot #csvSave[hidden] { display:none; }
   .foot button { border:0; background:none; color:var(--mute); font:inherit; font-size:13px; text-decoration:underline; padding:6px; }
   .sumstatus { text-align:center; font-size:12px; color:var(--mute); margin:-4px 0 8px; }
   .sumstatus.err { color:var(--err); }
@@ -520,7 +521,7 @@
     <div id="findBox" hidden></div>
     <div class="months" id="months"></div>
     <div id="sumBody"><div class="loading">Đang tải…</div></div>
-    <div class="foot"><div><button type="button" id="themeBtn" aria-expanded="false" aria-controls="theme">Giao diện</button></div><div class="thm" id="theme" role="group" aria-label="Giao diện" hidden><button type="button" data-theme="">Theo máy</button><button type="button" data-theme="light">Sáng</button><button type="button" data-theme="dark">Tối</button></div><button type="button" id="resetKey">Đổi mã bí mật / link API</button><button type="button" id="lockNow" hidden>Khóa phần cá nhân ngay</button><div class="ver" id="ver"></div></div>
+    <div class="foot"><div><button type="button" id="themeBtn" aria-expanded="false" aria-controls="theme">Giao diện</button></div><div class="thm" id="theme" role="group" aria-label="Giao diện" hidden><button type="button" data-theme="">Theo máy</button><button type="button" data-theme="light">Sáng</button><button type="button" data-theme="dark">Tối</button></div><div><button type="button" id="csvBtn">Tải dữ liệu về máy (CSV)</button><div class="hint" id="csvHint" hidden></div><button type="button" id="csvSave" hidden>Lưu file</button></div><button type="button" id="resetKey">Đổi mã bí mật / link API</button><button type="button" id="lockNow" hidden>Khóa phần cá nhân ngay</button><div class="ver" id="ver"></div></div>
   </section>
 
   <!-- ================= TAB BÁO CÁO ================= -->
@@ -688,7 +689,7 @@
     if (S.data && built && $('lock').hidden) endEdit();
     KEYS.forEach(function (k) { kept[S.book][k] = S[k]; S[k] = kept[b][k]; });
     ['sumBody', 'repBody', 'cardBody', 'editWhat', 'recent', 'sugg'].forEach(function (id) { $(id).textContent = ''; });   // không để số của sổ trước nằm lại trên trang
-    qFree(); S.book = b; S.rid = ''; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.fresh = {}; S.lvEdit = false; S.cd = null; S.find = null; $('findBox').textContent = ''; $('findBtn').hidden = true; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
+    csvReset(); qFree(); S.book = b; S.rid = ''; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.fresh = {}; S.lvEdit = false; S.cd = null; S.find = null; $('findBox').textContent = ''; $('findBtn').hidden = true; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
     if (S.sumMonth === undefined) S.sumMonth = null;
     if (!S.hist) S.hist = {};
     document.body.className = b === 'me' ? 'me' : '';
@@ -1241,6 +1242,49 @@
     $('month').value = ''; $('neg').checked = false; S.cat = '';
     S.single = ''; askFix(); refundUI(); renderCats(); renderPeople();
   }
+
+  /* ---------------- Tải dữ liệu về máy ----------------
+     Tải từng năm của sổ đang xem rồi ghép thành một file CSV. Không đi qua chỗ nào khác ngoài máy chủ của app. */
+  var csvFile = null;
+  function csvReset() { csvFile = null; $('csvSave').hidden = $('csvHint').hidden = true; $('csvBtn').disabled = false; }
+  function csvText(rows) {
+    var cell = function (v) {
+      if (typeof v === 'number') return String(v);
+      v = String(v || ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;   // không để Excel hiểu nội dung là công thức
+      return /[";\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    };
+    return '\ufeff' + rows.map(function (r) { return r.map(cell).join(';'); }).join('\r\n') + '\r\n';   // dấu chấm phẩy: Excel máy đặt vùng Việt Nam tách đúng cột
+  }
+  function csvLoad() {
+    var hint = $('csvHint'), me = isMe(), ys = (S.sum && S.sum.years || [S.data.year]).slice().sort(), rows = [], n = 0, total = 0;
+    var say = function (t) { hint.hidden = false; hint.textContent = t; };
+    csvReset(); $('csvBtn').disabled = true;
+    var next = function () {
+      if (!ys.length) {
+        rows.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
+        rows.unshift(['Ngày', 'Tháng ghi sổ', 'Nội dung', 'Số tiền', 'Mã nhóm', 'Nhóm', me ? 'Thanh toán' : 'Người chi', me ? 'Ghi chú' : 'Thanh toán', me ? 'Mã khoản' : 'Ghi chú'].concat(me ? [] : ['Mã khoản']));
+        csvFile = new File([csvText(rows)], (me ? 'chi-tieu-ca-nhan-' : 'chi-tieu-gia-dinh-') + S.data.today + '.csv', { type: 'text/csv' });
+        say(fmt(n) + ' khoản, tổng ' + fmt(total) + 'đ. Không gồm chuyển tiền qua lại và sổ thẻ.'); $('csvSave').hidden = false; $('csvBtn').disabled = false; return;
+      }
+      var y = ys.shift(); say('Đang tải năm ' + y + '…');
+      call('year', { year: y }, function (d) {
+        var name = {}; d.categories.forEach(function (c) { name[c.code] = split(c.name).main; });
+        d.events.forEach(function (list, m) { list.forEach(function (x) {
+          n++; total += x.amount;
+          rows.push([x.iso, y + '-' + (m < 9 ? '0' : '') + (m + 1), x.desc, x.amount, x.cat, name[x.cat] || ''].concat(me ? [] : [x.person], [x.pay, x.note, x.id]));
+        }); }); next();
+      }, function (e) { $('csvBtn').disabled = false; say('Chưa tải được: ' + (e.message || e)); });
+    };
+    next();
+  }
+  /** iPhone: mở bảng chia sẻ để lưu vào Tệp. Máy tính: tải xuống như file thường. */
+  function csvSave() {
+    if (!csvFile) return;
+    var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+    if (touch && navigator.canShare && navigator.canShare({ files: [csvFile] })) { navigator.share({ files: [csvFile] }).catch(function () {}); return; }
+    var a = el('a'), u = URL.createObjectURL(csvFile); a.href = u; a.download = csvFile.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+  }
+  $('csvBtn').addEventListener('click', csvLoad); $('csvSave').addEventListener('click', csvSave);
 
   /* ---------------- Hàng chờ gửi ----------------
      Khoản mới ở Gia đình được cất trên máy rồi gửi ngầm, nên bấm Lưu xong là nhập tiếp được. Mỗi khoản mang mã riêng (rid), gửi lại
