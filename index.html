@@ -278,6 +278,7 @@
   .mt li { cursor:pointer; }
   .mt .st { border:1.5px solid var(--line); border-radius:999px; background:var(--card); color:var(--mute); font:inherit; font-size:12.5px; font-weight:600; padding:5px 11px; white-space:nowrap; margin-top:5px; }
   .mt .st.on { border-color:var(--acc); background:var(--acc-soft); color:var(--acc); }
+  .mt .st.ask { border-color:var(--err); background:var(--err); color:var(--on); } .mt .over1 { color:var(--err); }
   .mt .st:disabled { opacity:.5; }
   .mt .off .amt { color:var(--mute); font-weight:600; }
   .mt .amt { display:flex; flex-direction:column; align-items:flex-end; }
@@ -1120,10 +1121,18 @@
         doneEdit(true, d.warn); msg(d.warn ? 'Đã lưu. ' + d.warn : 'Đã lưu', d.warn ? 'err' : 'ok');
       }, saveFailed);
   }
+  /** Bỏ dấu đã trả là mất ngày trả và dòng ở sổ thẻ, nên phải bấm hai lần. Không bấm tiếp thì vài giây sau trở lại như cũ. */
+  function armPaid(r, btn) {
+    var tip = el('div', 't2 over1', 'Bỏ dấu sẽ xóa ngày trả ' + r.date + (r.pay && r.pay !== 'TM/CK' ? ' và dòng ở sổ thẻ ' + r.pay : ''));
+    btn.armed = Date.now(); btn.textContent = 'Bấm lại để bỏ'; btn.className = 'st ask'; btn.closest('li').querySelector('.grow').appendChild(tip);
+    setTimeout(function () { if (btn.disabled) return; btn.armed = 0; btn.textContent = '✓ Đã trả'; btn.className = 'st on'; tip.remove(); }, 5000);
+  }
   /** Nút Đã trả | Chưa trả ngay trên dòng: trả hôm nay bằng tiền mặt hoặc chuyển khoản. Muốn chọn thẻ, ngày khác thì mở dòng ra. */
   function togglePaid(r, btn) {
     if (S.busy) return;
     if (oldYear(r)) { editFromSum(r); return; }
+    if (r.paid && !btn.armed) { armPaid(r, btn); return; }
+    if (r.paid && Date.now() - btn.armed < 500) return;   // chạm đúp
     S.busy = true; btn.disabled = true; btn.textContent = 'Đang lưu…';
     call('fixed', { row: r.row, expect: expectOf(r), paid: !r.paid }, function (d) {
         S.busy = false; S.data = d; S.sumStale = true; prefetchSummary(10); renderData(); if (!$('tab-sum').hidden) renderSummary();
