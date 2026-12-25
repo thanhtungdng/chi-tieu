@@ -981,6 +981,15 @@
     if (a >= BIG && !(ed && Math.abs(ed.amount) === a)) t.push('Số tiền là ' + fmt(a) + 'đ.');
     return t.join(' ');
   }
+  /** Khoản giống khoản sắp nhập: cùng ngày, cùng số tiền, cùng nhóm. Tìm trong danh sách Gần đây, hàng chờ và số tổng hợp đang có trên máy. */
+  function twinOf(e, lists) {
+    return [].concat.apply([], lists).filter(function (x) { return x.amount === e.amount && x.iso === e.date && x.cat === e.cat && (!e.to || (x.person === e.person && x.to === e.to)) && String(x.id || '').replace(/\.1$/, '') !== (e.rid || S.rid || '-'); })[0] || null;
+  }
+  function twinHere(e) {
+    var q = isMe() ? [] : qGet().map(function (x) { return Object.assign({ iso: x.e.date, id: x.e.rid }, x.e); });
+    return twinOf(e, [S.data.recent, q].concat(S.sum && !S.sumStale ? S.sum.events || [] : []));
+  }
+  function twinText(x) { return (x.desc || split(catOf(x.cat).name).main) + ' ' + fmt(x.amount) + 'đ, ngày ' + x.iso.slice(8, 10) + '/' + x.iso.slice(5, 7) + (isMe() ? '' : ', ' + (x.to ? nameOf(x.person) + ' chuyển' : x.person + ' chi')); }
   /** Số tiền nhỏ bất thường, thường do gõ thiếu số 0: hỏi lại, kèm nút sửa nhanh thành nghìn đồng. */
   function askSmall(n) {
     var a = Math.abs(n), b = el('button', 'fix', 'Sửa thành ' + fmt(a * 1000) + 'đ'); b.type = 'button';
@@ -1196,13 +1205,15 @@
     var e = { amount: amount, desc: $('desc').value, cat: S.cat, person: S.person, pay: S.pay,
               date: $('date').value, note: $('note').value, month: $('month').value };
     if (isMove(S.cat)) { e.person = S.from; e.to = S.to; e.pay = 'TM/CK'; e.amount = Math.abs(amount); }
-    var odd = oddText(amount), old = S.edit ? oldYear(S.edit) : canQueue() && kyYear(e) < S.data.year;
-    if (!S.sure && odd && !old) { askSure(odd + ' Bấm lại để xác nhận.'); return; }
+    var odd = oddText(amount), twin = S.edit ? null : twinHere(e);
+    if (twin) odd += (odd ? ' ' : '') + 'Đã có khoản giống: ' + twinText(twin) + '.';
+    var old = S.edit ? oldYear(S.edit) : canQueue() && kyYear(e) < S.data.year;
+    if (!S.sure && odd && !old) { askSure(odd + (twin ? ' Bấm lại nếu đây là khoản khác.' : ' Bấm lại để xác nhận.')); return; }
     if (odd) odd += ' ';
     if (S.edit && !S.sure && oldYear(S.edit)) { askSure(odd + 'Khoản này thuộc năm ' + S.edit.year + '. Sửa sẽ làm đổi số của năm đó. Bấm lại để xác nhận.'); return; }
     if (!S.edit && canQueue()) {
       if (!S.sure && kyYear(e) < S.data.year) { askSure(odd + 'Khoản này thuộc năm ' + kyYear(e) + '. Bấm lại lần nữa để xác nhận thêm vào năm cũ.'); return; }
-      if (enqueue(e, amount)) return;
+      if (enqueue(e, amount, !!twin)) return;
     }
     S.busy = true; $('save').disabled = true; msg('Đang lưu…');
     if (S.edit) {
@@ -1234,7 +1245,7 @@
   /* ---------------- Hàng chờ gửi ----------------
      Khoản mới ở Gia đình được cất trên máy rồi gửi ngầm, nên bấm Lưu xong là nhập tiếp được. Mỗi khoản mang mã riêng (rid), gửi lại
      bao nhiêu lần máy chủ cũng chỉ ghi một dòng. Sổ Cá nhân không dùng hàng chờ, vì số cá nhân không được lưu xuống máy.
-     Mỗi khoản: { e, tries, err, hold }. hold: đang mở ở form để sửa, chưa gửi. tries: đã gửi mấy lần, để dò lỗi; err: máy chủ từ chối, cần người xem lại. */
+     Mỗi khoản: { e, tries, err, hold, twin }. twin: đã hỏi có khoản giống và người nhập xác nhận. hold: đang mở ở form để sửa, chưa gửi. tries: đã gửi mấy lần, để dò lỗi; err: máy chủ từ chối, cần người xem lại. */
   var QKEY = 'queue', sending = '', qTimer = null, qWait = 0, qOff = false, needReload = false, savedAt = 0;
   function qGet() { try { var a = JSON.parse(localStorage.getItem(QKEY) || '[]'); return Array.isArray(a) ? a : []; } catch (x) { return []; } }
   function qPut(list) { try { if (list.length) localStorage.setItem(QKEY, JSON.stringify(list)); else localStorage.removeItem(QKEY); return true; } catch (x) { return false; } }
@@ -1248,9 +1259,9 @@
     return d > 6 ? y - 1 : d < -6 ? y + 1 : y;
   }
   function qText(e, amount) { return fmt(amount) + 'đ · ' + split(catOf(e.cat).name).main + (e.to ? ' · ' + nameOf(e.person) + ' → ' + nameOf(e.to) : ''); }
-  function enqueue(e, amount) {
+  function enqueue(e, amount, twin) {
     e.rid = rid();
-    if (!qPut(qGet().filter(function (x) { return x.e.rid !== e.rid; }).concat([{ e: e, tries: 0, err: '' }]))) return false;   // máy không cho lưu: chờ máy chủ như trước
+    if (!qPut(qGet().filter(function (x) { return x.e.rid !== e.rid; }).concat([{ e: e, tries: 0, err: '', twin: twin }]))) return false;   // máy không cho lưu: chờ máy chủ như trước
     S.rid = ''; S.added = null; savedAt = Date.now(); dropSure(); clearEntry(); renderData();
     msg('Đã nhận ' + qText(e, amount) + '. Nhập tiếp được ngay.', 'ok'); S.msgRid = e.rid;
     qWait = 0; pump(); return true;
@@ -1268,6 +1279,8 @@
       if (d.added.again && !d.added.same) { S.msgRid = ''; msg('Lần gửi trước đã lưu rồi, nên thay đổi vừa rồi chưa được ghi. Bấm vào khoản đó ở Gần đây để sửa.', 'warn'); }
       else if (S.msgRid === id) { S.msgRid = ''; msg('Đã lưu ' + qText(it.e, it.e.amount) + (it.e.pay !== 'TM/CK' ? ' · đã ghi vào ' + payOf(it.e.pay).label : ''), 'ok'); }
       if (here && built) renderData();
+      var same = here && !it.twin && !d.added.again && twinOf(it.e, [d.recent]);   // máy khác vừa nhập, máy này chưa biết lúc bấm Lưu
+      if (same && !S.edit) msg('Đã lưu, nhưng sổ đã có khoản giống: ' + twinText(same) + '. Nếu trùng thì xóa bớt một khoản ở Gần đây.', 'warn');
       S.sumStale = true; prefetchSummary();
       if (busy || writes || no !== writeNo) { needReload = true; afterWrite(); }   // vừa có sửa hoặc xóa chen giữa: tải lại để danh sách chắc chắn đúng
       pump();
