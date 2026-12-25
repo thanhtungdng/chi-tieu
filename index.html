@@ -599,7 +599,7 @@
     // Riêng hàng chờ (bg 'queue') luôn nhận kết quả, và luôn là của Gia đình
     var q = bg === 'queue', me = bg ? bg === 'me' : isMe(), ep = epoch, write = !q && /^(add|update|delete|fixed)$/.test(action);
     var open = write, settle = function () { if (!open) return; open = false; writes--; if (!writes) setTimeout(afterWrite, 0); };
-    var same = function (f) { return function (x) { settle(); if (q || epoch === ep) f(x); }; }, ok = same(ok0), fail = same(fail0);
+    var same = function (f) { return function (x) { settle(); if (q || epoch === ep) f(x); else if (cardBusy && /^card/.test(action)) { cardBusy = false; fixCard(); } }; }, ok = same(ok0), fail = same(fail0);
     if (write) { writes++; writeNo++; }
     var ctl = window.AbortController ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 60000);
@@ -616,7 +616,7 @@
       clearTimeout(timer);
       if (res && res.ok) { if (PART.test(action)) sumVer++; return ok(res.data); }   // số tổng hợp đang tải dở là số trước khi ghi
       if (q) { var qe = new Error((res && res.error) || 'Lỗi không rõ'); qe.auth = !!(res && res.auth); fail(qe); return; }
-      settle(); if (epoch !== ep) return;
+      settle(); if (epoch !== ep) { fail(); return; }
       if (bg) { if (res && res.pin && /^Sai/.test(res.error)) forgetPin(); fail(new Error((res && res.error) || 'Lỗi không rõ')); return; }
       if (res && res.pin) { S.busy = false; $('save').disabled = $('delBtn').disabled = false; 
         if (/^Sai/.test(res.error)) forgetPin();   // mã đã đổi trong file; đang bị khóa tạm thì vẫn giữ mã đã nhớ
@@ -766,6 +766,7 @@
     if ((t === 'sum' || t === 'rep') && !isNow()) loadOld();
     window.scrollTo(0, 0);
     if (reloadLate) reloadAll();
+    fixCard();
   }
 
   /* ---------------- Nhập ---------------- */
@@ -1471,6 +1472,7 @@
     if (document.hidden) { hiddenAt = Date.now(); return; }
     if (hiddenAt && Date.now() - hiddenAt > 300000 && pin && !savedPin()) lockMe();
     if (hiddenAt && Date.now() - hiddenAt > 600000 && S.data && !isNow()) { S.viewYear = null; S.sumMonth = null; S.repMonth = S.boMonth = null; S.cmpMonth = undefined; if (onSumTab()) showSummary(); }
+    fixCard();
     if (qGet().length) { qWait = 0; pump(); }   // iPhone ngắt mạng của app chạy nền: gửi tiếp khi mở lại
     if (!newDay() && hiddenAt && Date.now() - hiddenAt > 600000) reloadAll();
   });
@@ -2091,6 +2093,23 @@
     });
     ac.appendChild(no); ac.appendChild(ok); card.appendChild(ac); card.appendChild(er); paint(); show(); return card;
   }
+  /* Sửa một dòng ở sổ thẻ là ghi dòng mới rồi xóa dòng cũ. Mạng rớt giữa chừng thì có lúc sổ có cả hai.
+     Dòng cần dọn được nhớ trên máy: trước khi ghi xong dòng mới thì là dòng mới (coi như chưa sửa), ghi xong rồi thì là dòng cũ. */
+  var CKEY = 'cardFix', cardBusy = false, cardFixing = false, cardTimer = null;
+  function cGet() { try { var a = JSON.parse(localStorage.getItem(CKEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function cSet(code, id, on) {
+    var a = cGet().filter(function (x) { return x.id !== id; }); if (on) a.push({ code: code, id: id });
+    try { if (a.length) localStorage.setItem(CKEY, JSON.stringify(a)); else localStorage.removeItem(CKEY); } catch (e) {}
+  }
+  /** Dọn dòng thừa. Đang sửa dở ở form thì chờ. Xóa một dòng không còn thì máy chủ bỏ qua, nên gửi lại bao nhiêu lần cũng được. */
+  function fixCard() {
+    clearTimeout(cardTimer);
+    var x = cGet()[0]; if (!x || cardBusy || cardFixing || (S.cd && S.cd.sent) || !apiKey()) return;
+    cardFixing = true;
+    call('cardDel', { code: x.code, id: x.id }, function () { cardFixing = false; cSet(x.code, x.id); if (S.data) { S.sumStale = true; prefetchSummary(10); } fixCard(); },
+      function (e) { cardFixing = false; if (e.unsure || e.auth) cardTimer = setTimeout(fixCard, 15000); else { cSet(x.code, x.id); fixCard(); } }, 'queue');
+  }
+  window.addEventListener('online', fixCard);
   function cardForm(c) {
     if (S.cd.kind === 'bu') return lateForm(c);
     var cd = S.cd, was0 = cd.edit, plus = cd.kind === 'ho' || cd.kind === 'phi', debt0 = c.debt + (was0 ? plus ? -was0.amount : was0.amount : 0), f = el('div', 'lvform'), i = el('input'), pv = el('div', 'hint'), dt = el('input'), er = el('div', 'hint over1'), fills = el('div', 'fills'), hint = el('div', 'hint');
@@ -2127,7 +2146,11 @@
       ok.textContent = 'Cập nhật';
       if (c.bill && was0.t !== (was0.iso > c.bill.close ? 0 : -1)) f.appendChild(el('div', 'hint over1', 'Khoản này đã được chuyển kỳ khi đối chiếu. Sửa xong, kỳ sẽ tính lại theo ngày.'));
     }
-    no.addEventListener('click', function () { S.cd = null; renderCards(); });
+    no.addEventListener('click', function () {
+      if (cardBusy) { er.textContent = 'Đang lưu, chờ một chút.'; return; }
+      if (cd.lost) { er.textContent = 'Chưa rõ phí này đã ghi chưa. Bấm Cập nhật lần nữa để app kiểm tra.'; return; }
+      S.cd = null; renderCards(); if (cd.sent) { sumStatus('Đang kiểm tra lại sổ thẻ…'); fixCard(); }
+    });
     ok.addEventListener('click', function () {
       if (!num()) { er.textContent = 'Nhập số tiền'; return; }
       if (cd.kind === 'ho' && !cd.note.trim()) { er.textContent = 'Ghi hộ ai, việc gì'; ni.focus(); return; }
@@ -2135,13 +2158,19 @@
       ok.disabled = true; er.textContent = '';
       // Sửa: ghi khoản mới trước rồi mới xóa khoản cũ, mạng rớt giữa chừng thì không mất khoản nào
       if (was0) {
-        var moved = cd.book || (cd.kind === 'back' && was0.ch);
+        var moved = cd.book || (cd.kind === 'back' && was0.ch), fee = cd.kind === 'phi' && !!cd.book, id = (cd.kind === 'phi' ? 'the-phi-' : 'the-') + cd.rid;
+        var bad = function (e) { cardBusy = false; ok.disabled = false; if (S.cd !== cd) fixCard(); return e; };
         var drop = function () {
-          i.disabled = dt.disabled = ni.disabled = cd.added = true;
-          call('cardDel', { code: c.code, id: was0.id }, function (d) { cardSaved(d, moved); }, function (e) { ok.disabled = false; er.textContent = 'Đã ghi khoản mới nhưng chưa xóa được khoản cũ (' + e.message + '). Bấm Cập nhật lần nữa.'; });
+          i.disabled = dt.disabled = ni.disabled = cd.added = true; cd.lost = false; no.textContent = 'Đóng'; cSet(c.code, id); cSet(c.code, was0.id, true);
+          call('cardDel', { code: c.code, id: was0.id }, function (d) { cardBusy = false; cSet(c.code, was0.id); cardSaved(d, moved); fixCard(); }, function (e) { er.textContent = 'Đã ghi khoản mới nhưng chưa xóa được khoản cũ (' + bad(e).message + '). Bấm Cập nhật lần nữa, hoặc đóng lại, app sẽ tự xóa.'; });
         };
-        if (cd.added) drop();
-        else call('card', { entry: { code: c.code, kind: cd.kind, amount: num(), date: dt.value, note: cd.kind === 'ho' || cd.kind === 'phi' ? cd.note.trim() : '', book: cd.book, rid: cd.rid } }, drop, function (e) { ok.disabled = false; er.textContent = e.message; });
+        cardBusy = cd.sent = true;
+        if (cd.added) { drop(); return; }
+        if (!fee) cSet(c.code, id, true);   // phí ghi kèm sổ chi tiêu thì không xóa được từ đây
+        call('card', { entry: { code: c.code, kind: cd.kind, amount: num(), date: dt.value, note: cd.kind === 'ho' || cd.kind === 'phi' ? cd.note.trim() : '', book: cd.book, rid: cd.rid } }, drop, function (e) {
+          if (!e.unsure) cSet(c.code, id); else if (fee) cd.lost = true;
+          er.textContent = !bad(e).unsure ? e.message : 'Mạng chậm nên chưa rõ đã lưu chưa. Bấm Cập nhật lại, app sẽ không ghi trùng.' + (fee ? '' : ' Bấm Hủy thì giữ khoản cũ.');
+        });
         return;
       }
       call('card', { entry: { code: c.code, kind: cd.kind, amount: num(), date: dt.value, note: cd.kind === 'ho' || cd.kind === 'phi' ? cd.note.trim() : '', book: cd.book, rid: cd.rid } }, function (d) { cardSaved(d, cd.book); }, function (e) { ok.disabled = false; er.textContent = e.message; });
