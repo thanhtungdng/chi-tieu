@@ -963,6 +963,14 @@
     S.sure = true; msg(text, 'warn');
     $('save').textContent = S.edit ? 'Xác nhận sửa' : 'Xác nhận lưu'; $('save').className = 'confirm';
   }
+  /** Câu hỏi lại khi ngày ở tương lai hoặc số tiền lớn bất thường (thường do chạm nhầm, gõ thừa số 0). Đang sửa mà không đổi hai ô này thì không hỏi. */
+  var BIG = 50000000;
+  function oddText(amount) {
+    var d = $('date').value, a = Math.abs(amount), ed = S.edit, t = [];
+    if (d > S.data.today && !(ed && ed.iso === d)) t.push('Ngày ' + day4(d) + ' là sau hôm nay.');
+    if (a >= BIG && !(ed && Math.abs(ed.amount) === a)) t.push('Số tiền là ' + fmt(a) + 'đ.');
+    return t.join(' ');
+  }
   /** Số tiền nhỏ bất thường, thường do gõ thiếu số 0: hỏi lại, kèm nút sửa nhanh thành nghìn đồng. */
   function askSmall(n) {
     var a = Math.abs(n), b = el('button', 'fix', 'Sửa thành ' + fmt(a * 1000) + 'đ'); b.type = 'button';
@@ -1137,7 +1145,9 @@
     if (S.badIndex) { msg(S.badIndex, 'err'); $('mtIndex').focus(); return; }
     if (!amount && (S.paid || r.index === undefined)) { msg('Nhập số tiền', 'err'); $('amount').focus(); return; }
     if (S.paid && !$('date').value) { msg('Chọn ngày', 'err'); return; }
-    if (!S.sure && oldYear(r)) { askSure('Khoản này thuộc năm ' + r.year + '. Sửa sẽ làm đổi số của năm đó. Bấm lại để xác nhận.'); return; }
+    var odd = S.paid ? oddText(amount) : '';
+    if (!S.sure && odd && !oldYear(r)) { askSure(odd + ' Bấm lại để xác nhận.'); return; }
+    if (!S.sure && oldYear(r)) { askSure((odd ? odd + ' ' : '') + 'Khoản này thuộc năm ' + r.year + '. Sửa sẽ làm đổi số của năm đó. Bấm lại để xác nhận.'); return; }
     S.busy = true; $('save').disabled = true; msg('Đang lưu…');
     sendEdit('fixed', r, { row: r.row, expect: expectOf(r), paid: S.paid, amount: amount, index: r.index === undefined ? '' : indexVal(), later: r.index === undefined && S.later && r.m < 12,
       entry: { date: $('date').value, pay: S.pay, person: S.person, note: $('note').value }, confirm: !!S.sure }, function (d) {
@@ -1176,9 +1186,12 @@
     var e = { amount: amount, desc: $('desc').value, cat: S.cat, person: S.person, pay: S.pay,
               date: $('date').value, note: $('note').value, month: $('month').value };
     if (isMove(S.cat)) { e.person = S.from; e.to = S.to; e.pay = 'TM/CK'; e.amount = Math.abs(amount); }
-    if (S.edit && !S.sure && oldYear(S.edit)) { askSure('Khoản này thuộc năm ' + S.edit.year + '. Sửa sẽ làm đổi số của năm đó. Bấm lại để xác nhận.'); return; }
+    var odd = oddText(amount), old = S.edit ? oldYear(S.edit) : canQueue() && kyYear(e) < S.data.year;
+    if (!S.sure && odd && !old) { askSure(odd + ' Bấm lại để xác nhận.'); return; }
+    if (odd) odd += ' ';
+    if (S.edit && !S.sure && oldYear(S.edit)) { askSure(odd + 'Khoản này thuộc năm ' + S.edit.year + '. Sửa sẽ làm đổi số của năm đó. Bấm lại để xác nhận.'); return; }
     if (!S.edit && canQueue()) {
-      if (!S.sure && kyYear(e) < S.data.year) { askSure('Khoản này thuộc năm ' + kyYear(e) + '. Bấm lại lần nữa để xác nhận thêm vào năm cũ.'); return; }
+      if (!S.sure && kyYear(e) < S.data.year) { askSure(odd + 'Khoản này thuộc năm ' + kyYear(e) + '. Bấm lại lần nữa để xác nhận thêm vào năm cũ.'); return; }
       if (enqueue(e, amount)) return;
     }
     S.busy = true; $('save').disabled = true; msg('Đang lưu…');
