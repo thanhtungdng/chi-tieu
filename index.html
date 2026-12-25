@@ -618,11 +618,11 @@
       if (q) { var qe = new Error((res && res.error) || 'Lỗi không rõ'); qe.auth = !!(res && res.auth); fail(qe); return; }
       settle(); if (epoch !== ep) { fail(); return; }
       if (bg) { if (res && res.pin && /^Sai/.test(res.error)) forgetPin(); fail(new Error((res && res.error) || 'Lỗi không rõ')); return; }
-      if (res && res.pin) { S.busy = false; $('save').disabled = $('delBtn').disabled = false; 
+      if (res && res.pin) { S.busy = sumLoading = false; $('save').disabled = $('delBtn').disabled = false; 
         if (/^Sai/.test(res.error)) forgetPin();   // mã đã đổi trong file; đang bị khóa tạm thì vẫn giữ mã đã nhớ
         pin = ''; showLock(res.error); return;
       }
-      if (res && res.auth) { if (isMe()) lockMe(); showSetup(res.error); return; }
+      if (res && res.auth) { if (isMe()) lockMe(); else { var ae = new Error(res.error); ae.auth = true; fail(ae); freshNote(''); sumStatus(''); } showSetup(res.error); return; }   // fail: mở lại các nút đang khóa chờ
       var er = new Error((res && res.error) || 'Lỗi không rõ'); er.confirm = !!(res && res.confirm); fail(er);
     }).catch(function (err) {
       clearTimeout(timer);
