@@ -896,7 +896,7 @@
     $('personHint').textContent = 'Trả bằng thẻ nên tự ghi người chi là ' + S.data.cardPerson + '. Giao dịch cũng được ghi vào sheet ' + payOf(S.pay).label + '.';
   }
   /* Bản Code.gs mới nhất. Máy chủ từ bản 17 mới báo số bản; bản cũ hơn NEED vẫn chạy được, phần chưa có thì ẩn. */
-  var NEED = 23;
+  var NEED = 24;
   function renderVersion() {
     var v = S.data.version || 0, old = v < NEED;
     $('oldsv').hidden = !old;
@@ -1765,6 +1765,15 @@
     var ahead = (S.sum.events[t[1] - 1] || []).reduce(function (a, x) { return a + (x.iso > S.data.today ? x.amount : 0); }, 0);   // khoản đã nhập sẵn cho những ngày tới
     var add = rest.reduce(function (a, b) { return a + b; }, 0) / 6;
     return { sum: total - ahead + Math.max(ahead, add) };
+  }
+  /** Cả năm nay (Gia đình): so các tháng đã xong với dự chi của đúng các tháng đó. Hiện từ tháng 2. */
+  function yearGap(s, cats) {
+    var now = relMonth(0), out = []; if (isMe() || !isNow() || S.sumMonth !== 0 || now < 2) return out;
+    var add = function (a, b) { return a + b; }, tr = function (n) { return Math.round(n / 1e6) + ' triệu'; };
+    var mon = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (m) { return cats.reduce(function (a, x) { return a + (x.c.months[m] || 0); }, 0); });
+    var done = mon.slice(0, now - 1), gap = done.reduce(add, 0) - s.budgets.slice(0, now - 1).reduce(add, 0), h = el('div', 'hint fc', 'Hết tháng ' + (now - 1) + ': ');
+    h.appendChild(Math.abs(gap) < 5e5 ? document.createTextNode('vừa đúng dự chi các tháng đã qua') : el('b', gap > 0 ? 'over1' : '', (gap > 0 ? 'vượt ' : 'thấp hơn ') + tr(Math.abs(gap)))); if (Math.abs(gap) >= 5e5) h.appendChild(document.createTextNode(' so với dự chi các tháng đã qua')); out.push(h);
+    return out;
   }
   function readYear(y) { try { return JSON.parse(localStorage.getItem('year' + y) || 'null'); } catch (e) { return null; } }
   function fcYear(y) {
@@ -2635,6 +2644,7 @@
       if (isMe() && dl > 0 && !over) hero.appendChild(el('div', 'hint', 'Còn ' + dl + ' ngày, khoảng ' + short((budget - total) / dl) + '/ngày'));
     }
     var fc = S.lvEdit ? null : forecast(total); if (fc) hero.appendChild(forecastLine(fc, budget));
+    if (!S.lvEdit && budget && !part) yearGap(s, cats).forEach(function (x) { hero.appendChild(x); });
     if (S.lvEdit && canLevel()) hero.appendChild(isMe() ? levelForm(s) : famLevelForm(s));
     body.appendChild(hero);
     if (s.budgetCats && !s.catPlan) body.appendChild(budgetCard());   // máy chủ cũ, chưa có ngân sách đủ nhóm
