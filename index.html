@@ -421,6 +421,7 @@
       <div class="lbl">Mã bí mật</div>
       <input id="apiKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxxx-xxxxx-xxxxx">
       <button type="button" id="setupBtn">Kết nối</button>
+      <button type="button" id="setupBack" class="more" hidden>Quay lại</button>
       <div class="err" id="setupErr"></div>
     </div>
   </section>
@@ -632,8 +633,10 @@
     });
   }
 
+  var setupFrom = null;   // tự bấm đổi mã: nhớ mã đang dùng để quay lại được
   function showSetup(errText) {
-    localStorage.removeItem('initCache'); kept0 = null;
+    if (!setupFrom) { localStorage.removeItem('initCache'); kept0 = null; }
+    $('setupBack').hidden = !setupFrom;
     $('loading').hidden = true; $('tab-add').hidden = true; $('tab-sum').hidden = true; $('tab-rep').hidden = true; $('tab-card').hidden = true; $('nav').hidden = true;
     $('setup').hidden = false; $('lock').hidden = true; $('bookbar').hidden = true;
     $('urlBox').hidden = !!CONF_URL;
@@ -654,7 +657,13 @@
     $('setup').hidden = true; $('loading').hidden = false; $('loading').textContent = 'Đang tải…';
     start();
   });
-  $('resetKey').addEventListener('click', function () { showSetup(''); });
+  $('resetKey').addEventListener('click', function () { setupFrom = { apiKey: apiKey(), apiUrl: localStorage.getItem('apiUrl') }; showSetup(''); });
+  function leaveSetup() {
+    ['apiKey', 'apiUrl'].forEach(function (k) { if (setupFrom[k]) localStorage.setItem(k, setupFrom[k]); else localStorage.removeItem(k); });
+    setupFrom = null; $('setup').hidden = $('loading').hidden = true; $('nav').hidden = false; $('bookbar').hidden = !S.data.me;
+    showTab('sum'); qWait = 0; pump();
+  }
+  $('setupBack').addEventListener('click', leaveSetup);
 
   /* ---------------- Giao diện: theo máy, sáng, tối (nhớ riêng trên từng máy) ---------------- */
   function pickTheme(v) {
@@ -3207,7 +3216,7 @@
     return c.data;
   }
   function showInit(d) {
-    S.data = d; S.sumStale = true;
+    S.data = d; S.sumStale = true; setupFrom = null;
     $('setup').hidden = true; $('loading').hidden = true; $('nav').hidden = false; $('bookbar').hidden = !d.me;   // máy chủ bản cũ chưa có sổ Cá nhân
     showTab('add');
     qFree(); if (built) { endEdit(); renderData(); } else { built = true; buildAdd(); }
@@ -3249,6 +3258,7 @@
       var b = el('button', 'undo', 'Thử lại'); b.type = 'button';
       b.addEventListener('click', function () { $('loading').textContent = 'Đang tải…'; start(); });
       $('loading').appendChild(el('br')); $('loading').appendChild(b);
+      if (setupFrom) { var bk = el('button', 'undo', 'Quay lại mã cũ'); bk.type = 'button'; bk.addEventListener('click', leaveSetup); $('loading').appendChild(bk); }
     });
   }
   start();
