@@ -158,6 +158,7 @@
   .oldsv.news { background:var(--acc-soft); color:var(--acc); }
   .idle { color:var(--mute); font-size:12.5px; margin-top:2px; }
   .ver { color:var(--mute); font-size:12.5px; margin-top:4px; }
+  #fixAsk { margin-top:10px; padding:12px; border-radius:12px; background:var(--acc-soft); font-size:14px; } #fixAsk .actions { margin-top:10px; } #fixAsk.need { box-shadow:0 0 0 2px var(--err); }
   #msg .fix { display:block; width:100%; margin-top:10px; padding:13px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); font:inherit; font-weight:600; }
   .foot { text-align:center; margin:4px 0 12px; }
   .foot button { border:0; background:none; color:var(--mute); font:inherit; font-size:13px; text-decoration:underline; padding:6px; }
@@ -442,6 +443,7 @@
 
       <div class="lbl" id="descLbl">Nội dung</div>
       <div class="sgw"><input id="desc" autocomplete="off" placeholder="VD: Bách hóa xanh"><div class="sgs" id="sugg" hidden></div></div>
+      <div id="fixAsk" hidden></div>
 
       <div class="lbl">Số tiền</div>
       <div class="amount-wrap">
@@ -807,7 +809,7 @@
       b.addEventListener('click', function () {
         $('desc').value = s.desc; box.hidden = true;
         if (!isMove(S.cat)) { S.cat = s.cat; renderCats(); renderPeople(); }
-        if (!toMeter()) $('amount').focus();
+        if (!askFix()) $('amount').focus();
       });
       box.appendChild(b);
     });
@@ -911,7 +913,7 @@
     dropSure();
     $('date').value = iso;
     $('dateTxt').textContent = iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : 'Chọn ngày';
-    markDay();
+    markDay(); askFix();
   }
   function markDay() {
     document.querySelectorAll('[data-d]').forEach(function (b) {
@@ -931,8 +933,9 @@
       var v = $('desc').value.trim().toLowerCase();
       var hit = S.data.suggestions.filter(function (s) { return s.desc.toLowerCase() === v; })[0];
       if (hit && !isMove(S.cat)) { S.cat = hit.cat; renderCats(); }
-      toMeter();
+      askFix();
     });
+    $('desc').addEventListener('input', function () { if (!$('fixAsk').hidden) askFix(); });
     $('paidNo').addEventListener('click', function () { setPaid(false); });
     $('paidYes').addEventListener('click', function () { setPaid(true); });
     $('lateNo').addEventListener('click', function () { setLater(false); });
@@ -942,7 +945,7 @@
       b.addEventListener('click', function () { setDate(isoOffset(Number(b.getAttribute('data-d')))); });
     });
     $('date').addEventListener('change', function () { setDate($('date').value); });
-    $('month').addEventListener('change', dropSure);
+    $('month').addEventListener('change', function () { dropSure(); askFix(); });
     $('save').addEventListener('click', save);
     $('editCancel').addEventListener('click', function () { doneEdit(); });
     $('cancelBtn').addEventListener('click', function () { doneEdit(); });
@@ -1003,18 +1006,31 @@
   var UNIT = { water: 'm³', power: 'kWh' };
   function meterAt(row) { return (!isMe() && S.data.fixed || []).filter(function (x) { return x.row === row; })[0]; }
   function indexVal() { var d = $('mtIndex').value.replace(/[^\d]/g, ''); return d ? Number(d) : ''; }
-  /** Gõ "Tiền điện" hay "Tiền nước" ở form thường: chuyển sang dòng có sẵn của tháng, để không bị tính hai lần. */
-  function toMeter() {
-    if (S.edit || isMe()) return false;
-    var v = $('desc').value.trim().toLowerCase(), iso = $('date').value, m = Number($('month').value) || Number(iso.slice(5, 7)), typed = parseAmount();
-    var hit = (S.data.fixed || []).filter(function (x) { return x.desc.toLowerCase() === v && x.year === Number(iso.slice(0, 4)) && x.m === m; })[0];
+  /** Nội dung đang gõ trùng tên một khoản cố định của tháng: trả về dòng đó, null nếu không trùng hoặc đã chọn là khoản lẻ. */
+  function fixHit() {
+    if (S.edit || isMe()) return null;
+    var v = $('desc').value.trim().toLowerCase(), iso = $('date').value, m = Number($('month').value) || Number(iso.slice(5, 7));
+    if (!v || S.single === v) return null;
+    return (S.data.fixed || []).filter(function (x) { return x.desc.toLowerCase() === v && x.year === Number(iso.slice(0, 4)) && x.m === m; })[0] || null;
+  }
+  /** Hỏi khoản hàng tháng hay khoản lẻ, ngay dưới ô nội dung. Không tự chuyển, để khoản lẻ không ghi đè số của tháng. Trả về true nếu đang hỏi. */
+  function askFix(need) {
+    var hit = fixHit(), box = $('fixAsk'); box.textContent = ''; box.hidden = !hit; box.className = hit && need ? 'need' : '';
     if (!hit) return false;
-    var pay = S.pay, person = S.person, note = $('note').value;
+    var name = hit.desc + ' tháng ' + hit.m, ac = el('div', 'actions'), one = el('button', null, 'Khoản lẻ'), mon = el('button', null, 'Khoản tháng ' + hit.m);
+    box.appendChild(el('div', null, name + (hit.paid ? ' đã trả ' + fmt(hit.amount) + 'đ.' : hit.amount ? ' chưa trả, ' + fmt(hit.amount) + 'đ.' : ' chưa nhập.') + ' Đang nhập khoản nào?'));
+    one.type = mon.type = 'button';
+    one.addEventListener('click', function () { S.single = $('desc').value.trim().toLowerCase(); askFix(); msg(''); if (!$('amount').value) $('amount').focus(); });
+    mon.addEventListener('click', function () { toMeter(hit); });
+    ac.appendChild(one); ac.appendChild(mon); box.appendChild(ac); return true;
+  }
+  /** Chuyển form sang dòng có sẵn của tháng, để không bị tính hai lần. */
+  function toMeter(hit) {
+    var iso = $('date').value, typed = parseAmount(), pay = S.pay, person = S.person, note = $('note').value;
     startEdit(hit);
     if (!hit.old && !hit.paid) { S.pay = pay; S.person = person; $('note').value = note; renderPays(); renderPeople(); setPaid(true); if (iso) setDate(iso); }
     if (typed > 0) { $('amount').value = String(typed); $('amount').dispatchEvent(new Event('input')); }
-    msg(hit.paid ? hit.desc + ' tháng ' + hit.m + ' đã thanh toán ' + fmt(hit.amount) + 'đ. Lưu sẽ thay số cũ.' : 'Đã chuyển sang dòng ' + hit.desc + ' có sẵn của tháng ' + hit.m, hit.paid ? 'warn' : 'ok');
-    return true;
+    msg(hit.paid ? hit.desc + ' tháng ' + hit.m + ' đã thanh toán ' + fmt(hit.amount) + 'đ. Lưu sẽ thay số cũ.' : 'Đang nhập cho dòng ' + hit.desc + ' có sẵn của tháng ' + hit.m, hit.paid ? 'warn' : 'ok');
   }
   function setPaid(on) {
     dropSure(); S.paid = on; $('paidNo').className = on ? '' : 'on'; $('paidYes').className = on ? 'on' : ''; $('formCard').classList.toggle('unpaid', !on);
@@ -1117,7 +1133,7 @@
 
   function save() {
     if (S.busy || (Date.now() - savedAt < 700 && !$('amount').value)) return;   // chạm đúp nút Lưu
-    if (!S.edit && toMeter()) return;
+    if (askFix(true)) { msg('Chọn khoản lẻ hay khoản tháng ở dưới ô Nội dung trước khi lưu', 'warn'); $('fixAsk').scrollIntoView({ block: 'center' }); return; }
     if (S.edit && S.edit.kind) { saveFixed(); return; }
     var amount = parseAmount();
     if (!amount) { msg('Nhập số tiền', 'err'); $('amount').focus(); return; }
@@ -1156,7 +1172,7 @@
   function clearEntry() {
     $('amount').value = ''; $('preview').textContent = 'Gõ 50 = 50.000đ'; $('desc').value = ''; $('note').value = '';
     $('month').value = ''; $('neg').checked = false; S.cat = '';
-    refundUI(); renderCats(); renderPeople();
+    S.single = ''; askFix(); refundUI(); renderCats(); renderPeople();
   }
 
   /* ---------------- Hàng chờ gửi ----------------
@@ -1262,7 +1278,7 @@
   function resetForm() {
     $('amount').value = ''; $('amount').disabled = false; $('preview').textContent = 'Gõ 50 = 50.000đ';
     $('desc').value = ''; $('note').value = ''; $('month').value = ''; $('neg').checked = false;
-    S.cat = ''; S.pay = 'TM/CK'; S.person = localStorage.getItem('person') || 'T'; S.from = 'M'; S.to = 'T';
+    S.cat = S.single = ''; S.pay = 'TM/CK'; S.person = localStorage.getItem('person') || 'T'; S.from = 'M'; S.to = 'T';
     setDate(S.data.today); meterForm(null);
     refundUI(); renderPays(); renderCats(); renderPeople();
   }
