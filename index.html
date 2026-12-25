@@ -1249,7 +1249,7 @@
   function csvReset() { csvFile = null; $('csvSave').hidden = $('csvHint').hidden = true; $('csvBtn').disabled = false; }
   function csvText(rows) {
     var cell = function (v) {
-      if (typeof v === 'number') return String(v);
+      if (typeof v === 'number') return String(v).replace('.', ',');   // phần lẻ dùng dấu phẩy, hợp với dấu chấm phẩy ngăn cột
       v = String(v || ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;   // không để Excel hiểu nội dung là công thức
       return /[";\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
     };
