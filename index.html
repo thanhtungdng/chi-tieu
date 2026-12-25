@@ -590,6 +590,7 @@
   /* Mã riêng nhớ trên máy (nếu chọn): máy này không phải nhập lại, máy khác vẫn phải nhập. */
   function savedPin() { return localStorage.getItem('mePin') || ''; }
   function forgetPin() { localStorage.removeItem('mePin'); }
+  var PART = /^(level|plan|budgets|voucher|card|cardDel|cardBill)$/;   // thao tác ghi mà app tự thay một phần của S.sum
   function call(action, args, ok0, fail0, bg) {
     // Đổi sổ hoặc khóa trong lúc chờ thì bỏ kết quả về trễ, để số của hai sổ không lẫn nhau
     // Riêng hàng chờ (bg 'queue') luôn nhận kết quả, và luôn là của Gia đình
@@ -610,7 +611,7 @@
       return r.json();
     }).then(function (res) {
       clearTimeout(timer);
-      if (res && res.ok) return ok(res.data);
+      if (res && res.ok) { if (PART.test(action)) sumVer++; return ok(res.data); }   // số tổng hợp đang tải dở là số trước khi ghi
       if (q) { var qe = new Error((res && res.error) || 'Lỗi không rõ'); qe.auth = !!(res && res.auth); fail(qe); return; }
       settle(); if (epoch !== ep) return;
       if (bg) { if (res && res.pin && /^Sai/.test(res.error)) forgetPin(); fail(new Error((res && res.error) || 'Lỗi không rõ')); return; }
@@ -1362,16 +1363,16 @@
   }
   function loadSummary() {
     if (onSumTab()) {
-      if (showSummary()) sumStatus('Đang cập nhật…');
+      if ((S.sum && (S.bgEdit || S.lvEdit || S.cd)) || showSummary()) sumStatus('Đang cập nhật…');   // đang gõ dở thì không vẽ lại
       else { sumBox().textContent = ''; sumBox().appendChild(el('div', 'loading', 'Đang tải…')); }
     }
     if (sumLoading) return;
     sumLoading = true;
     var v = sumVer;
     call('summary', {}, function (s) {
-        sumLoading = false;
-        S.sum = s; if (isNow()) S.pend = null; S.sumStale = v !== sumVer;   // có thay đổi trong lúc tải thì tải lại
-        if (S.sumStale) setTimeout(loadSummary, 0);
+        sumLoading = false; S.sumStale = v !== sumVer;
+        if (S.sumStale) { setTimeout(loadSummary, 0); if (S.sum) return; }   // có thay đổi trong lúc tải: bỏ số cũ này, tải lại
+        S.sum = s; if (isNow()) S.pend = null;
         if (!isMe()) try { localStorage.setItem('sumCache', JSON.stringify(s)); } catch (e) {}
         renderBadge();
         if (onSumTab()) { if (!S.bgEdit && !S.lvEdit && !S.cd) showSummary(); sumStatus(''); }
