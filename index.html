@@ -678,7 +678,7 @@
     if (S.data && built && $('lock').hidden) endEdit();
     KEYS.forEach(function (k) { kept[S.book][k] = S[k]; S[k] = kept[b][k]; });
     ['sumBody', 'repBody', 'cardBody', 'editWhat', 'recent', 'sugg'].forEach(function (id) { $(id).textContent = ''; });   // không để số của sổ trước nằm lại trên trang
-    S.book = b; S.rid = ''; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.fresh = {}; S.lvEdit = false; S.cd = null; S.find = null; $('findBox').textContent = ''; $('findBtn').hidden = true; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
+    qFree(); S.book = b; S.rid = ''; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.fresh = {}; S.lvEdit = false; S.cd = null; S.find = null; $('findBox').textContent = ''; $('findBtn').hidden = true; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
     if (S.sumMonth === undefined) S.sumMonth = null;
     if (!S.hist) S.hist = {};
     document.body.className = b === 'me' ? 'me' : '';
@@ -1206,7 +1206,7 @@
     }
     e.rid = rid();
     call('add', { entry: e, confirm: !!S.sure }, function (d) {
-        S.busy = false; S.rid = ''; $('save').disabled = false; dropSure();
+        S.busy = false; S.rid = ''; $('save').disabled = false; dropSure(); qDrop(e.rid);
         S.data = d; S.added = d.added; S.sumStale = true; prefetchSummary();
         var c = catOf(e.cat);
         if (d.added.again && !d.added.same) msg('Lần bấm trước đã lưu rồi, nên thay đổi vừa rồi chưa được ghi. Bấm vào khoản đó ở Gần đây để sửa.', 'warn');
@@ -1224,7 +1224,7 @@
   /* ---------------- Hàng chờ gửi ----------------
      Khoản mới ở Gia đình được cất trên máy rồi gửi ngầm, nên bấm Lưu xong là nhập tiếp được. Mỗi khoản mang mã riêng (rid), gửi lại
      bao nhiêu lần máy chủ cũng chỉ ghi một dòng. Sổ Cá nhân không dùng hàng chờ, vì số cá nhân không được lưu xuống máy.
-     Mỗi khoản: { e, tries, err }. tries: đã gửi mấy lần, để dò lỗi; err: máy chủ từ chối, cần người xem lại. */
+     Mỗi khoản: { e, tries, err, hold }. hold: đang mở ở form để sửa, chưa gửi. tries: đã gửi mấy lần, để dò lỗi; err: máy chủ từ chối, cần người xem lại. */
   var QKEY = 'queue', sending = '', qTimer = null, qWait = 0, qOff = false, needReload = false, savedAt = 0;
   function qGet() { try { var a = JSON.parse(localStorage.getItem(QKEY) || '[]'); return Array.isArray(a) ? a : []; } catch (x) { return []; } }
   function qPut(list) { try { if (list.length) localStorage.setItem(QKEY, JSON.stringify(list)); else localStorage.removeItem(QKEY); return true; } catch (x) { return false; } }
@@ -1240,7 +1240,7 @@
   function qText(e, amount) { return fmt(amount) + 'đ · ' + split(catOf(e.cat).name).main + (e.to ? ' · ' + nameOf(e.person) + ' → ' + nameOf(e.to) : ''); }
   function enqueue(e, amount) {
     e.rid = rid();
-    if (!qPut(qGet().concat([{ e: e, tries: 0, err: '' }]))) return false;   // máy không cho lưu: chờ máy chủ như trước
+    if (!qPut(qGet().filter(function (x) { return x.e.rid !== e.rid; }).concat([{ e: e, tries: 0, err: '' }]))) return false;   // máy không cho lưu: chờ máy chủ như trước
     S.rid = ''; S.added = null; savedAt = Date.now(); dropSure(); clearEntry(); renderData();
     msg('Đã nhận ' + qText(e, amount) + '. Nhập tiếp được ngay.', 'ok'); S.msgRid = e.rid;
     qWait = 0; pump(); return true;
@@ -1248,7 +1248,7 @@
   /** Gửi lần lượt từng khoản. Lỗi mạng thì dừng, tự gửi lại sau; máy chủ từ chối thì để riêng khoản đó và gửi tiếp khoản sau. */
   function pump() {
     clearTimeout(qTimer);
-    var it = qGet().filter(function (x) { return !x.err; })[0];
+    var it = qGet().filter(function (x) { return !x.err && !x.hold; })[0];
     if (sending || !it || !apiUrl() || !apiKey()) { qShow(); return; }
     var id = it.e.rid, no = writeNo, busy = writes > 0; sending = id; qSet(id, { tries: it.tries + 1 }); qShow();
     call('add', { entry: it.e, confirm: true }, function (d) {
@@ -1277,7 +1277,7 @@
   function resend() { qPut(qGet().map(function (x) { return Object.assign(x, { err: '' }); })); qWait = 0; pump(); }
   /** Dòng báo nổi: chỉ hiện khi còn khoản chưa ghi xong. */
   function qShow() {
-    var list = qGet(), bad = list.filter(function (x) { return x.err; }).length, n = list.length - bad, p = $('qpill'), b = null;
+    var list = qGet().filter(function (x) { return !x.hold; }), bad = list.filter(function (x) { return x.err; }).length, n = list.length - bad, p = $('qpill'), b = null;
     p.hidden = !list.length || !$('setup').hidden; p.className = 'fresh' + (bad || qOff ? ' err' : ''); p.textContent = '';
     if (n) p.textContent = qOff ? n + ' khoản chờ gửi, đã cất trên máy' : 'Đang gửi ' + n + ' khoản' + (onSumTab() ? ', chưa cộng vào số này' : '');
     if (bad) p.textContent += (n ? ' · ' : '') + bad + ' khoản chưa ghi được';
@@ -1297,10 +1297,16 @@
     list.forEach(function (x) {
       var e = x.e, c = catOf(e.cat), li = el('li', 'q'), mid = el('div', 'grow'), sub = el('div', 't2', e.date.slice(8, 10) + '/' + e.date.slice(5, 7) + ' · ' + split(c.name).main), right = el('div', 'amt', fmt(e.amount));
       li.appendChild(el('div', 'bubble', c.icon)); mid.appendChild(el('div', 't1', e.desc.trim() || split(c.name).main));
-      sub.appendChild(el('span', 'qst' + (x.err ? ' bad' : ''), x.err ? 'Chưa ghi được' : sending === e.rid ? 'Đang gửi…' : 'Chờ gửi')); mid.appendChild(sub);
-      if (x.err) {
-        mid.appendChild(el('div', 't2', x.err)); var a = el('div', 'qact');
-        [['Gửi lại', resend], ['Sửa', function () { qEdit(x); }], ['Bỏ', function (b) { if (b.textContent === 'Bỏ') { b.textContent = 'Bấm lại để bỏ'; return; } qDrop(e.rid); renderData(); qShow(); }]].forEach(function (k) {
+      sub.appendChild(el('span', 'qst' + (x.err ? ' bad' : ''), x.hold ? 'Đang sửa' : x.err ? 'Chưa ghi được' : sending === e.rid ? 'Đang gửi…' : 'Chờ gửi')); mid.appendChild(sub);
+      if (x.err && !x.hold) mid.appendChild(el('div', 't2', x.err));
+      if (sending !== e.rid) {
+        var a = el('div', 'qact'), drop = function (b) {
+          if (b.textContent === 'Bỏ') { b.textContent = 'Bấm lại để bỏ'; return; }
+          if (sending === e.rid) return;
+          qDrop(e.rid); renderData(); qShow();
+          if (!x.err && x.tries) msg('Đã bỏ khoản chờ gửi. Nếu lần gửi trước đã tới máy chủ thì khoản này sẽ hiện ở Gần đây, xóa ở đó.', 'warn');
+        };
+        (x.hold ? [['Thôi sửa', function () { resetForm(); qFree(); pump(); }]] : (x.err ? [['Gửi lại', resend]] : []).concat([['Sửa', function () { qEdit(x); }], ['Bỏ', drop]])).forEach(function (k) {
           var b = el('button', 'undo', k[0]); b.type = 'button'; b.addEventListener('click', function () { k[1](b); }); a.appendChild(b);
         });
         mid.appendChild(a);
@@ -1308,10 +1314,13 @@
       li.appendChild(mid); li.appendChild(right); ul.insertBefore(li, ul.querySelector('li:not(.q)'));
     });
   }
-  /** Khoản bị máy chủ từ chối (chắc chắn chưa ghi): đưa trở lại form để sửa rồi lưu lại. */
+  /** Trả các khoản đang mở ở form về hàng chờ. */
+  function qFree() { S.rid = ''; qPut(qGet().map(function (x) { delete x.hold; return x; })); }
+  /** Đưa một khoản chưa gửi được trở lại form để sửa rồi lưu lại. Khoản vẫn nằm trong máy tới khi lưu, nên tắt app giữa chừng cũng không mất. */
   function qEdit(x) {
     if (S.busy || S.edit || $('amount').value || $('desc').value) { msg('Lưu hoặc xóa phần đang nhập trước, rồi bấm Sửa.', 'warn'); window.scrollTo(0, 0); return; }
-    var e = x.e; qDrop(e.rid); resetForm(); S.rid = e.rid;   // giữ mã cũ: lỡ máy chủ đã ghi rồi thì cũng không thành hai dòng
+    if (sending === x.e.rid) return;
+    var e = x.e; qFree(); qSet(e.rid, { hold: true }); resetForm(); S.rid = e.rid;   // giữ mã cũ: lỡ máy chủ đã ghi rồi thì cũng không thành hai dòng
     $('amount').value = String(Math.abs(e.amount)); $('neg').checked = e.amount < 0; $('desc').value = e.desc; $('note').value = e.note; $('month').value = e.month || '';
     S.cat = e.cat; S.pay = e.pay; if (e.to) { S.from = e.person; S.to = e.to; } else S.person = e.person;
     if (e.note || e.month) $('formCard').querySelector('details').open = true;
@@ -3201,7 +3210,7 @@
     S.data = d; S.sumStale = true;
     $('setup').hidden = true; $('loading').hidden = true; $('nav').hidden = false; $('bookbar').hidden = !d.me;   // máy chủ bản cũ chưa có sổ Cá nhân
     showTab('add');
-    if (built) { endEdit(); renderData(); } else { built = true; buildAdd(); }
+    qFree(); if (built) { endEdit(); renderData(); } else { built = true; buildAdd(); }
     pump();
     showNews(d);
   }
