@@ -1499,6 +1499,7 @@
     if (hiddenAt && Date.now() - hiddenAt > 600000 && S.data && !isNow()) { S.viewYear = null; S.sumMonth = null; S.repMonth = S.boMonth = null; S.cmpMonth = undefined; if (onSumTab()) showSummary(); }
     fixCard();
     if (qGet().length) { qWait = 0; pump(); }   // iPhone ngắt mạng của app chạy nền: gửi tiếp khi mở lại
+    if (hiddenAt && Date.now() - hiddenAt > 600000 && S.data && built && !S.edit && !S.rid && !S.cat && !['amount', 'desc', 'note', 'month'].some(function (id) { return $(id).value; })) setDate(isoOf(new Date()));   // form trống: về hôm nay
     if (!newDay() && hiddenAt && Date.now() - hiddenAt > 600000) reloadAll();
   });
   /* App để mở qua đêm: "hôm nay" phải theo ngày thật, không theo lần tải trước. */
