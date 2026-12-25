@@ -67,7 +67,7 @@
   #save { width:100%; margin-top:16px; font:inherit; font-size:18px; font-weight:700; padding:15px; border:0; border-radius:14px; background:var(--acc); color:var(--on); }
   #save:disabled { opacity:.55; }
   #save.confirm { background:var(--err); }
-  #msg { min-height:20px; margin-top:10px; font-size:14px; text-align:center; }
+  #msg { scroll-margin-bottom:110px; min-height:20px; margin-top:10px; font-size:14px; text-align:center; }
   #msg.err, #msg.warn { color:var(--err); } #msg.ok { color:var(--acc); }
   ul.list { list-style:none; margin:0; padding:0; }
   ul.list li { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); }
@@ -971,7 +971,7 @@
   function oldYear(r) { return S.data.multi && r && r.year && r.year < S.data.year ? r.year : 0; }
   /** Đổi nút lưu thành nút xác nhận; bấm lần nữa mới lưu. */
   function askSure(text) {
-    S.sure = true; msg(text, 'warn');
+    S.sure = true; msg(text, 'warn'); $('msg').scrollIntoView({ block: 'nearest' });   // câu hỏi nằm dưới nút Lưu, phải thấy được
     $('save').textContent = S.edit ? 'Xác nhận sửa' : 'Xác nhận lưu'; $('save').className = 'confirm';
   }
   /** Câu hỏi lại khi ngày ở tương lai hoặc số tiền lớn bất thường (thường do chạm nhầm, gõ thừa số 0). Đang sửa mà không đổi hai ô này thì không hỏi. */
