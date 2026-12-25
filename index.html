@@ -1000,7 +1000,30 @@
   }
   function saveFailed(err) {
     S.busy = false; $('save').disabled = false;
-    if (err.confirm) askSure(err.message); else if (err.unsure && !S.edit && S.data.version >= 17) msg('Mạng chậm nên chưa rõ đã lưu chưa. Bấm Lưu lại, app sẽ không ghi trùng.', 'warn'); else msg(err.message || String(err), 'err');
+    if (err.unsure && S.edit) { S.edit.lost = true; msg('Mạng chậm nên chưa rõ đã lưu chưa. Bấm lưu lại, app sẽ kiểm tra và không ghi trùng.', 'warn'); }
+    else if (err.confirm) askSure(err.message); else if (err.unsure && !S.edit && S.data.version >= 17) msg('Mạng chậm nên chưa rõ đã lưu chưa. Bấm Lưu lại, app sẽ không ghi trùng.', 'warn'); else msg(err.message || String(err), 'err');
+  }
+
+  /** Gửi sửa hoặc xóa. Lần trước mất trả lời mà máy chủ báo dòng đã đổi thì có thể chính app đã đổi: tìm dòng đó trên máy chủ,
+   *  khớp với lần đã gửi thì gửi lại theo số đang có (hoặc coi là đã xóa). Không khớp thì báo lỗi như thường. */
+  function sendEdit(action, ed, args, ok, fail) {
+    var again = ed.lost, sent = ed.sent || (ed.sent = []), e = args.entry || {}, key = action === 'fixed' ? { amount: args.amount, paid: args.paid } : { amount: e.amount, desc: String(e.desc || '').trim(), iso: e.date, cat: e.cat };
+    if (action !== 'delete') sent.push(key); else ed.gone = true;
+    call(action, args, ok, function (err) {
+      if (!again || err.unsure || err.confirm || !/vừa bị thay đổi/.test(err.message)) { fail(err); return; }
+      var own = function (x) { return x && sent.some(function (k) {
+        return action === 'fixed' || k.paid !== undefined ? x.paid === k.paid && x.amount === k.amount : x.amount === k.amount && x.iso === k.iso && x.cat === k.cat && (x.desc === k.desc || (!k.desc && x.to)); }); };
+      var at = function (list) { return (list || []).filter(function (x) { return x.row === ed.row; })[0]; };
+      var done = function (x, d) {
+        if (own(x)) { args.expect = expectOf(x); call(action, args, ok, fail); }
+        else if (!x && ed.gone && action === 'delete' && !ed.to) ok(d); else fail(err);
+      };
+      call('init', {}, function (d) {
+        var x = action === 'fixed' ? at(d.fixed) : at(d.recent), y = action === 'delete' && !sent.length ? ed.year || Number(ed.iso.slice(0, 4)) : kyYear({ date: e.date || ed.iso, month: e.month });
+        if (x || action === 'fixed') { done(x, d); return; }
+        call('year', { year: y }, function (h) { done(at([].concat.apply([], h.events)), d); }, function () { fail(err); });
+      }, fail);
+    });
   }
 
   /* ---------------- Khoản cố định: phí quản lý, gửi xe, điện, nước ----------------
@@ -1116,7 +1139,7 @@
     if (S.paid && !$('date').value) { msg('Chọn ngày', 'err'); return; }
     if (!S.sure && oldYear(r)) { askSure('Khoản này thuộc năm ' + r.year + '. Sửa sẽ làm đổi số của năm đó. Bấm lại để xác nhận.'); return; }
     S.busy = true; $('save').disabled = true; msg('Đang lưu…');
-    call('fixed', { row: r.row, expect: expectOf(r), paid: S.paid, amount: amount, index: r.index === undefined ? '' : indexVal(), later: r.index === undefined && S.later && r.m < 12,
+    sendEdit('fixed', r, { row: r.row, expect: expectOf(r), paid: S.paid, amount: amount, index: r.index === undefined ? '' : indexVal(), later: r.index === undefined && S.later && r.m < 12,
       entry: { date: $('date').value, pay: S.pay, person: S.person, note: $('note').value }, confirm: !!S.sure }, function (d) {
         S.busy = false; $('save').disabled = false; S.data = d; S.sumStale = true; prefetchSummary(10);
         doneEdit(true, d.warn); msg(d.warn ? 'Đã lưu. ' + d.warn : 'Đã lưu', d.warn ? 'err' : 'ok');
@@ -1138,7 +1161,7 @@
     call('fixed', { row: r.row, expect: expectOf(r), paid: !r.paid }, function (d) {
         S.busy = false; S.data = d; S.sumStale = true; prefetchSummary(10); renderData(); if (!$('tab-sum').hidden) renderSummary();
         if (d.warn) sumStatus(d.warn, 'err'); else if (!$('tab-sum').hidden) sumStatus('Đang cập nhật tổng…');
-      }, function (err) { S.busy = false; if (!$('tab-sum').hidden) renderSummary(); sumStatus(err.message || String(err), 'err'); });
+      }, function (err) { S.busy = false; if (!$('tab-sum').hidden) renderSummary(); sumStatus(err.message || String(err), 'err'); if (err.unsure) refresh(true); });
   }
 
   function save() {
@@ -1161,7 +1184,7 @@
     S.busy = true; $('save').disabled = true; msg('Đang lưu…');
     if (S.edit) {
       var ed = S.edit;
-      call('update', { row: ed.row, expect: expectOf(ed), entry: e, confirm: !!S.sure }, function (d) {
+      sendEdit('update', ed, { row: ed.row, expect: expectOf(ed), entry: e, confirm: !!S.sure }, function (d) {
           S.busy = false; $('save').disabled = false; S.data = d; S.sumStale = true; prefetchSummary();
           doneEdit(true, d.warn);
           msg(d.warn ? 'Đã cập nhật. ' + d.warn : 'Đã cập nhật', d.warn ? 'err' : 'ok');
@@ -1331,8 +1354,9 @@
   }
   /** Kết thúc sửa. saved: đã lưu hoặc xóa; có cảnh báo thì ở lại tab Nhập để đọc. */
   function doneEdit(saved, warn) {
-    var b = S.back;
+    var b = S.back, lost = !saved && S.edit && S.edit.lost;
     endEdit();
+    if (lost) refresh(true);   // chưa rõ máy chủ đã ghi chưa: lấy số thật về
     if (reloadLate && !saved) reloadAll();
     if (!b || warn) return;
     S.pend = saved ? b.row : null;   // dòng này mờ đi tới khi tải xong số mới
@@ -1353,12 +1377,13 @@
     }
     var ed = S.edit;
     S.busy = true; $('delBtn').disabled = true; msg('Đang xóa…');
-    call('delete', { row: ed.row, expect: expectOf(ed), confirm: true }, function (d) {
+    sendEdit('delete', ed, { row: ed.row, expect: expectOf(ed), confirm: true }, function (d) {
         S.busy = false; $('delBtn').disabled = false; S.data = d; S.sumStale = true; prefetchSummary();
         doneEdit(true, d.warn);
         msg(d.warn ? 'Đã xóa. ' + d.warn : 'Đã xóa', d.warn ? 'err' : 'ok');
       }, function (err) {
-        S.busy = false; $('delBtn').disabled = false; msg(err.message || String(err), 'err');
+        S.busy = false; $('delBtn').disabled = false; if (err.unsure) ed.lost = true;
+        msg(err.unsure ? 'Mạng chậm nên chưa rõ đã xóa chưa. Bấm xóa lại, app sẽ kiểm tra.' : err.message || String(err), err.unsure ? 'warn' : 'err');
       });
   }
 
@@ -1366,7 +1391,7 @@
     btn.disabled = true;
     call('delete', { row: r.row, expect: expectOf(r), confirm: true },
       function (d) { S.data = d; S.added = null; S.sumStale = true; prefetchSummary(); renderData(); msg(d.warn || 'Đã xóa dòng vừa nhập', d.warn ? 'err' : 'ok'); },
-      function (err) { btn.disabled = false; msg(err.message || String(err), 'err'); });
+      function (err) { btn.disabled = false; msg(err.message || String(err), 'err'); if (err.unsure) refresh(true); });
   }
 
   /* ---------------- Tổng hợp ---------------- */
@@ -3176,7 +3201,8 @@
     if (err) { var b = el('button', null, 'Thử lại'); b.type = 'button'; b.addEventListener('click', refresh); n.appendChild(b); }
   }
   /** Tải dữ liệu mới mà không đụng tới những gì đang gõ trong form. */
-  function refresh() {
+  function refresh(all) {
+    if (all === true) { S.sumStale = true; sumVer++; S.fresh = {}; }
     var was = S.data, me = isMe(); famOld = true; freshNote('Đang cập nhật dữ liệu…');
     loadSummary();   // tải cùng lúc với init, không chờ nhau
     call('init', {}, function (d) {
