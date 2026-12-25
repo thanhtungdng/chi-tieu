@@ -112,6 +112,7 @@
   .bar > span { display:block; height:100%; background:var(--acc); border-radius:99px; }
   .bar.over > span { background:var(--err); }
   .hero .st { display:flex; justify-content:space-between; font-size:13px; color:var(--mute); margin-top:8px; }
+  .hero .fc .over1 { color:var(--err); font-weight:600; }
   .hero .st .over { color:var(--err); font-weight:600; }
   .mini { height:6px; background:var(--track); border-radius:99px; overflow:hidden; margin-top:5px; }
   .mini > span { display:block; height:100%; background:var(--acc); opacity:.75; }
@@ -1707,6 +1708,33 @@
     var t = S.data.today.split('-').map(Number);
     return new Date(t[0], t[1], 0).getDate() - t[2] + 1;
   }
+  /**
+   * Dự báo chi cả tháng này (Gia đình): số đã chi, cộng trung bình phần chi sau ngày này của 6 tháng trước.
+   * Từ ngày 5 mới dự báo, trước đó sai nhiều. Trả về null nếu chưa đủ 6 tháng.
+   */
+  function forecast(total) {
+    var left = daysLeft(), t = S.data.today.split('-').map(Number); if (isMe() || left < 2 || t[2] < 5) return null;
+    var rest = [], need = 0;
+    for (var i = 1; i <= 6; i++) {
+      var m = t[1] - 1 - i, y = t[0]; if (m < 0) { m += 12; y--; }
+      var src = y === t[0] ? S.sum : S.hist[y] || (S.hist[y] = readYear(y)); if (!src) { need = y; break; }
+      rest.push((src.events[m] || []).reduce(function (a, x) { return a + (x.iso.slice(0, 7) === y + '-' + (m < 9 ? '0' : '') + (m + 1) && +x.iso.slice(8) > t[2] ? x.amount : 0); }, 0));
+    }
+    if (need) { fcYear(need); return null; }
+    var ahead = (S.sum.events[t[1] - 1] || []).reduce(function (a, x) { return a + (x.iso > S.data.today ? x.amount : 0); }, 0);   // khoản đã nhập sẵn cho những ngày tới
+    var add = rest.reduce(function (a, b) { return a + b; }, 0) / 6;
+    return { sum: total - ahead + Math.max(ahead, add) };
+  }
+  function readYear(y) { try { return JSON.parse(localStorage.getItem('year' + y) || 'null'); } catch (e) { return null; } }
+  function fcYear(y) {
+    if (fcYear.on || (S.sum.years || []).indexOf(y) < 0) return; fcYear.on = true;
+    call('year', { year: y }, function (d) { fcYear.on = false; S.hist[y] = d; try { localStorage.setItem('year' + y, JSON.stringify(d)); } catch (e) {} if (!$('tab-sum').hidden && !S.lvEdit && !S.bgEdit && !S.find) renderSummary(); }, function () {});
+  }
+  function forecastLine(f, budget) {
+    var tr = function (n) { return Math.round(n / 1e6) + ' triệu'; }, gap = f.sum - budget, h = el('div', 'hint fc', 'Dự báo cả tháng khoảng ' + tr(f.sum));
+    if (budget && gap >= 5e5) h.appendChild(el('b', 'over1', ', có thể vượt ' + tr(Math.max(1e6, gap)))); else if (budget) h.appendChild(document.createTextNode(', trong mức dự chi'));
+    return h;
+  }
   function budgetCard() {
     var s = viewSum(), card = el('div', 'card bg'), hd = el('div', 'bghd');
     hd.appendChild(el('div', 'lbl', 'Ngân sách nhóm linh hoạt'));
@@ -2546,6 +2574,7 @@
       var dl = daysLeft();
       if (isMe() && dl > 0 && !over) hero.appendChild(el('div', 'hint', 'Còn ' + dl + ' ngày, khoảng ' + short((budget - total) / dl) + '/ngày'));
     }
+    var fc = S.lvEdit ? null : forecast(total); if (fc) hero.appendChild(forecastLine(fc, budget));
     if (S.lvEdit && canLevel()) hero.appendChild(isMe() ? levelForm(s) : famLevelForm(s));
     body.appendChild(hero);
     if (s.budgetCats && !s.catPlan) body.appendChild(budgetCard());   // máy chủ cũ, chưa có ngân sách đủ nhóm
