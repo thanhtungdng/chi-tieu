@@ -1762,10 +1762,10 @@
     var rest = [], need = 0;
     for (var i = 1; i <= 6; i++) {
       var m = t[1] - 1 - i, y = t[0]; if (m < 0) { m += 12; y--; }
-      var src = y === t[0] ? S.sum : S.hist[y] || (S.hist[y] = readYear(y)); if (!src) { need = y; break; }
+      var src = y === t[0] ? S.sum : S.hist[y] || (S.hist[y] = readYear(y)); if (y !== t[0] && !S.fresh[y]) fcYear(y); if (!src) { need = y; break; }
       rest.push((src.events[m] || []).reduce(function (a, x) { return a + (x.iso.slice(0, 7) === y + '-' + (m < 9 ? '0' : '') + (m + 1) && +x.iso.slice(8) > t[2] ? x.amount : 0); }, 0));
     }
-    if (need) { fcYear(need); return null; }
+    if (need) return null;
     var ahead = (S.sum.events[t[1] - 1] || []).reduce(function (a, x) { return a + (x.iso > S.data.today ? x.amount : 0); }, 0);   // khoản đã nhập sẵn cho những ngày tới
     var add = rest.reduce(function (a, b) { return a + b; }, 0) / 6;
     return { sum: total - ahead + Math.max(ahead, add) };
@@ -1780,9 +1780,10 @@
     return out;
   }
   function readYear(y) { try { return JSON.parse(localStorage.getItem('year' + y) || 'null'); } catch (e) { return null; } }
+  /** Tải số năm trước cho dự báo: có số cũ trên máy thì vẫn hiện, tải xong thì tính lại. Tải lỗi thì lần mở Tổng hợp sau tải lại. */
   function fcYear(y) {
-    if (fcYear.on || (S.sum.years || []).indexOf(y) < 0) return; fcYear.on = true;
-    call('year', { year: y }, function (d) { fcYear.on = false; S.hist[y] = d; try { localStorage.setItem('year' + y, JSON.stringify(d)); } catch (e) {} if (!$('tab-sum').hidden && !S.lvEdit && !S.bgEdit && !S.find) renderSummary(); }, function () {});
+    if (fcYear.on === epoch || (S.sum.years || []).indexOf(y) < 0) return; fcYear.on = epoch; var v = sumVer;
+    call('year', { year: y }, function (d) { fcYear.on = -1; S.hist[y] = d; if (v === sumVer) S.fresh[y] = true; try { localStorage.setItem('year' + y, JSON.stringify(d)); } catch (e) {} if (!$('tab-sum').hidden && !S.lvEdit && !S.bgEdit && !S.find) renderSummary(); }, function () { fcYear.on = -1; });
   }
   function forecastLine(f, budget) {
     var tr = function (n) { return Math.round(n / 1e6) + ' triệu'; }, gap = f.sum - budget, h = el('div', 'hint fc', 'Dự báo cả tháng khoảng ' + tr(f.sum));
