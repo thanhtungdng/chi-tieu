@@ -1015,9 +1015,10 @@
   function isSmall(n) { n = Math.abs(n); return n >= 1000 && n < 5000 && S.small !== n && !(S.edit && Math.abs(S.edit.amount) === n); }
   /** Mã của lần nhập này: giữ nguyên tới khi lưu xong, nên bấm Lưu lại sau khi mạng chậm thì máy chủ không ghi thêm. */
   function rid() {
-    if (!S.rid) S.rid = Date.now().toString(36) + Array.from(crypto.getRandomValues(new Uint8Array(8)), function (x) { return (x % 36).toString(36); }).join('');
+    if (!S.rid) S.rid = newRid();
     return S.rid;
   }
+  function newRid() { return Date.now().toString(36) + Array.from(crypto.getRandomValues(new Uint8Array(8)), function (x) { return (x % 36).toString(36); }).join(''); }
   /** Tên nút Lưu theo tình trạng của form. */
   function btnText() {
     if ($('neg').checked) return S.edit ? 'Cập nhật khoản hoàn tiền' : 'Lưu khoản hoàn tiền';
@@ -2145,7 +2146,7 @@
     ok.addEventListener('click', function () {
       if (!num()) { er.textContent = 'Nhập giá trị voucher'; return; }
       if (!cd.cat) { er.textContent = 'Chọn nhóm'; return; }
-      if (!cd.rid) { S.rid = ''; cd.rid = rid(); S.rid = ''; }
+      if (!cd.rid) cd.rid = newRid();   // mã riêng, không đụng mã của form Nhập đang dở
       cdSend(cd, 'voucher', { entry: { amount: num(), desc: cd.desc.trim(), cat: cd.cat, date: dt.value, rid: cd.rid } }, function (d) { if (d.perks) S.sum.perks = d.perks; if (S.cd === cd) S.cd = null; S.perkOpen = true; S.sumStale = true; keepSum(); renderCards(); window.scrollTo(0, 0); reloadAll(); }); cdLock(cd, card, ok, [no, x0]);
     });
     ac.appendChild(no); ac.appendChild(ok); card.appendChild(ac); card.appendChild(er); paint(); show(); er.textContent = cd.err || ''; cdLock(cd, card, ok, [ok, no, x0]); return card;
@@ -2287,7 +2288,7 @@
     var no = el('button', null, 'Hủy'); no.type = ok.type = 'button'; no.addEventListener('click', function () { S.cd = null; renderCards(); });
     ok.addEventListener('click', function () {
       var moves = c.items.filter(function (x) { return x.t !== at(x); }).map(function (x) { return { row: x.row, iso: x.iso, amount: sign(x), t: at(x) }; });
-      if (!cd.rid) { S.rid = ''; cd.rid = rid(); S.rid = ''; }
+      if (!cd.rid) cd.rid = newRid();   // mã riêng, không đụng mã của form Nhập đang dở
       ok.disabled = true; er.textContent = '';
       call('cardBill', { code: c.code, term: bill.term, bank: digits(inp), moves: moves, adds: cd.adds, rid: cd.rid }, function (d) { S.sum.cards = d.cards; if (d.perks) S.sum.perks = d.perks; S.cd = null; S.cardTerm = -1; var booked = cd.adds.some(function (x) { return x.book; }); if (booked) S.sumStale = true; keepSum(); renderCards(); window.scrollTo(0, 0); if (booked) reloadAll(); }, function (e) { ok.disabled = false; er.textContent = e.message; });
     });
@@ -2381,7 +2382,7 @@
     ok.addEventListener('click', function () {
       if (!num()) { er.textContent = 'Nhập số tiền'; return; }
       if (cd.kind === 'ho' && !cd.note.trim()) { er.textContent = 'Ghi hộ ai, việc gì'; ni.focus(); return; }
-      if (!cd.rid) { S.rid = ''; cd.rid = rid(); S.rid = ''; }
+      if (!cd.rid) cd.rid = newRid();   // mã riêng, không đụng mã của form Nhập đang dở
       ok.disabled = true; er.textContent = '';
       // Sửa: ghi khoản mới trước rồi mới xóa khoản cũ, mạng rớt giữa chừng thì không mất khoản nào
       if (was0) {
