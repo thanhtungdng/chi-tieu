@@ -2173,7 +2173,7 @@
       .filter(function (x, n) { return n < 2 || x[1] > 0; }).map(function (x) { return x[0] + ' ' + fmt(x[1]); }).join(' · ')));
     if (bill && t) {
       var off = bill.bank === null ? 0 : bill.book - bill.bank, db = el('button', 'dcb', bill.bank === null ? 'Đối chiếu với sao kê' : off ? 'Sổ ' + (off > 0 ? 'nhiều hơn' : 'thiếu') + ' ' + fmt(Math.abs(off)) + 'đ, đối chiếu lại' : '✓ Đã khớp sao kê, xem lại'); db.type = 'button';
-      db.addEventListener('click', function () { S.cd = newBill(c); renderCards(); window.scrollTo(0, 0); }); card.appendChild(db);
+      db.addEventListener('click', function () { if (cdBack()) return; S.cd = newBill(c); renderCards(); window.scrollTo(0, 0); }); card.appendChild(db);
     }
     if (!bill) card.appendChild(el('div', 'lbl', 'Giao dịch gần đây'));
     if (!list.length) ul.appendChild(el('li', 'empty', bill ? 'Kỳ này chưa có giao dịch' : 'Chưa có giao dịch'));
@@ -2293,10 +2293,9 @@
     ok.addEventListener('click', function () {
       var moves = c.items.filter(function (x) { return x.t !== at(x); }).map(function (x) { return { row: x.row, iso: x.iso, amount: sign(x), t: at(x) }; });
       if (!cd.rid) cd.rid = newRid();   // mã riêng, không đụng mã của form Nhập đang dở
-      ok.disabled = true; er.textContent = '';
-      call('cardBill', { code: c.code, term: bill.term, bank: digits(inp), moves: moves, adds: cd.adds, rid: cd.rid }, function (d) { S.sum.cards = d.cards; if (d.perks) S.sum.perks = d.perks; S.cd = null; S.cardTerm = -1; var booked = cd.adds.some(function (x) { return x.book; }); if (booked) S.sumStale = true; keepSum(); renderCards(); window.scrollTo(0, 0); if (booked) reloadAll(); }, function (e) { ok.disabled = false; er.textContent = e.message; });
+      cdSend(cd, 'cardBill', { code: c.code, term: bill.term, bank: digits(inp), moves: moves, adds: cd.adds, rid: cd.rid }, function (d) { S.sum.cards = d.cards; if (d.perks) S.sum.perks = d.perks; if (S.cd === cd) S.cd = null; S.cardTerm = -1; var booked = cd.adds.some(function (x) { return x.book; }); if (booked) S.sumStale = true; keepSum(); renderCards(); window.scrollTo(0, 0); if (booked) reloadAll(); }); cdLock(cd, card, ok, [no, x0]);
     });
-    ac.appendChild(no); ac.appendChild(ok); card.appendChild(ac); card.appendChild(er); paint(); show(); return card;
+    ac.appendChild(no); ac.appendChild(ok); card.appendChild(ac); card.appendChild(er); paint(); show(); er.textContent = cd.err || ''; cdLock(cd, card, ok, [ok, no, x0]); return card;
   }
   /* Sửa một dòng ở sổ thẻ là ghi dòng mới rồi xóa dòng cũ. Mạng rớt giữa chừng thì có lúc sổ có cả hai.
      Dòng cần dọn được nhớ trên máy: trước khi ghi xong dòng mới thì là dòng mới (coi như chưa sửa), ghi xong rồi thì là dòng cũ. */
