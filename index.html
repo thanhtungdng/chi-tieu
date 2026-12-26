@@ -668,10 +668,10 @@
     $('setup').hidden = true; $('loading').hidden = false; $('loading').textContent = 'Đang tải…';
     start();
   });
-  $('resetKey').addEventListener('click', function () { setupFrom = { apiKey: apiKey(), apiUrl: localStorage.getItem('apiUrl') }; showSetup(''); });
+  $('resetKey').addEventListener('click', function () { setupFrom = { apiKey: apiKey(), apiUrl: localStorage.getItem('apiUrl') }; try { localStorage.setItem('setupFrom', JSON.stringify(setupFrom)); } catch (e) {} showSetup(''); });
+  function oldKey(o) { ['apiKey', 'apiUrl'].forEach(function (k) { if (o[k]) localStorage.setItem(k, o[k]); else localStorage.removeItem(k); }); localStorage.removeItem('setupFrom'); }
   function leaveSetup() {
-    ['apiKey', 'apiUrl'].forEach(function (k) { if (setupFrom[k]) localStorage.setItem(k, setupFrom[k]); else localStorage.removeItem(k); });
-    setupFrom = null; $('setup').hidden = $('loading').hidden = true; $('nav').hidden = false; $('bookbar').hidden = !S.data.me;
+    oldKey(setupFrom); setupFrom = null; $('setup').hidden = $('loading').hidden = true; $('nav').hidden = false; $('bookbar').hidden = !S.data.me;
     showTab('sum'); qWait = 0; pump();
   }
   $('setupBack').addEventListener('click', leaveSetup);
@@ -3378,7 +3378,7 @@
     return c.data;
   }
   function showInit(d) {
-    S.data = d; S.sumStale = true; setupFrom = null;
+    S.data = d; S.sumStale = true; setupFrom = null; localStorage.removeItem('setupFrom');
     $('setup').hidden = true; $('loading').hidden = true; $('nav').hidden = false; $('bookbar').hidden = !d.me;   // máy chủ bản cũ chưa có sổ Cá nhân
     showTab('add');
     qFree(); if (built) { endEdit(); renderData(); } else { built = true; buildAdd(); }
@@ -3423,6 +3423,7 @@
       if (setupFrom) { var bk = el('button', 'undo', 'Quay lại mã cũ'); bk.type = 'button'; bk.addEventListener('click', leaveSetup); $('loading').appendChild(bk); }
     });
   }
+  try { var half = JSON.parse(localStorage.getItem('setupFrom') || 'null'); if (half && half.apiKey) oldKey(half); } catch (e) {}   // lần trước tắt app giữa lúc đổi mã: dùng lại mã cũ
   start();
   // Giữ một bản giao diện trên máy, để mất mạng vẫn mở được app. Có mạng thì luôn lấy bản mới.
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
