@@ -184,7 +184,7 @@
   .mgrid .yr { width:100%; border-radius:12px; padding:8px; font-size:15px; font-weight:600; margin-bottom:8px; }
   .mgrid .mm { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
   .mgrid .mm button { border-radius:10px; padding:7px 0; font-size:14px; }
-  .replink3 { float:right; text-transform:none; letter-spacing:0; font-size:12.5px; color:var(--acc); text-decoration:none; font-weight:600; }
+  .replink3 { float:right; text-transform:none; letter-spacing:0; font-size:12.5px; color:var(--acc); text-decoration:none; font-weight:600; } .lbl button ~ .replink3 { margin-right:16px; }
   .dbox { flex:1; min-width:0; position:relative; display:flex; align-items:center; justify-content:space-between; gap:6px;
           border:1px solid var(--line); border-radius:10px; background:var(--card); padding:6px 10px; font-size:16px; }
   .dbox::after { content:'📅'; font-size:15px; }
@@ -2817,7 +2817,7 @@
     // Mở file gốc
     var rep = (s.links || []).filter(function (l) { return l.label === 'Báo cáo' && /^https:\/\//.test(l.url); })[0];
     if (rep && S.sumMonth === 0) {
-      var a = el('a', 'replink3', 'Mở sheet Báo cáo ↗'); a.href = rep.url; a.target = '_blank'; a.rel = 'noopener';
+      var a = el('a', 'replink3', 'Sheet Báo cáo ↗'); a.href = rep.url; a.target = '_blank'; a.rel = 'noopener';
       hero.querySelector('.lbl').appendChild(a);
     }
   }
