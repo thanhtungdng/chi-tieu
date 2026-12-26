@@ -1094,8 +1094,9 @@
   }
   /** Chuyển form sang dòng có sẵn của tháng, để không bị tính hai lần. */
   function toMeter(hit) {
-    var iso = $('date').value, typed = parseAmount(), pay = S.pay, person = S.person, note = $('note').value, ev = S.ev;
+    var iso = $('date').value, typed = parseAmount(), pay = S.pay, person = S.person, note = $('note').value, ev = S.ev, held = qGet().filter(function (x) { return x.hold; })[0];
     startEdit(hit);
+    if (held) { qSet(held.e.rid, { hold: true }); S.heldFix = held.e.rid; }   // khoản chờ đang sửa đổi thành khoản tháng: lưu xong thì bỏ khỏi hàng chờ
     if (!hit.old && !hit.paid) { S.pay = pay; S.person = person; $('note').value = note; if (ev) setEv(ev); renderPays(); renderPeople(); setPaid(true); if (iso) setDate(iso); }
     if (typed > 0) { $('amount').value = String(typed); $('amount').dispatchEvent(new Event('input')); }
     msg(hit.paid ? hit.desc + ' tháng ' + hit.m + ' đã thanh toán ' + fmt(hit.amount) + 'đ. Lưu sẽ thay số cũ.' : 'Đang nhập cho dòng ' + hit.desc + ' có sẵn của tháng ' + hit.m, hit.paid ? 'warn' : 'ok');
@@ -1187,6 +1188,7 @@
     sendEdit('fixed', r, { row: r.row, expect: expectOf(r), paid: S.paid, amount: amount, index: r.index === undefined ? '' : indexVal(), later: r.index === undefined && S.later && r.m < 12,
       entry: { date: $('date').value, pay: S.pay, person: S.person, note: noteVal() }, confirm: !!S.sure }, function (d) {
         S.busy = false; $('save').disabled = false; S.data = d; S.sumStale = true; prefetchSummary(10);
+        if (S.heldFix) { qDrop(S.heldFix); S.heldFix = ''; }
         doneEdit(true, d.warn); msg(d.warn ? 'Đã lưu. ' + d.warn : 'Đã lưu', d.warn ? 'err' : 'ok');
       }, saveFailed);
   }
@@ -1455,6 +1457,7 @@
 
   function startEdit(r) {
     if (S.busy) return;
+    if (S.rid) { qFree(); setTimeout(pump, 0); }   // form Nhập đang dở: khoản chờ gửi trở về hàng chờ, mã cũ không dùng cho khoản khác
     r = meterAt(r.row) || r;
     if (r.old) r = Object.assign({}, r, { kind: undefined, booked: undefined });   // năm gõ tay: sửa như khoản thường
     var mt = !!r.kind, iso = mt && !r.paid ? S.data.today : r.iso;   // khoản cố định chưa trả: ngày trả là hôm nay
@@ -1500,6 +1503,7 @@
     showTab(b.tab || 'sum'); window.scrollTo(0, b.y);
   }
   function endEdit() {
+    if (S.heldFix) { S.heldFix = ''; qFree(); setTimeout(pump, 0); }
     if (S.evKeep !== undefined) { S.ev = S.evKeep; S.evKeep = undefined; }
     dropSure(); S.edit = null; S.back = null; S.delArm = false;
     $('editbar').hidden = true; $('editActions').hidden = true;
