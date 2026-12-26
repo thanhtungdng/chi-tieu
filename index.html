@@ -700,7 +700,7 @@
     if (S.data && built && $('lock').hidden) endEdit();
     KEYS.forEach(function (k) { kept[S.book][k] = S[k]; S[k] = kept[b][k]; });
     ['sumBody', 'repBody', 'cardBody', 'editWhat', 'recent', 'sugg'].forEach(function (id) { $(id).textContent = ''; });   // không để số của sổ trước nằm lại trên trang
-    csvReset(); qFree(); S.ev = ''; S.evKeep = undefined; evNames = []; S.book = b; S.rid = ''; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.fresh = {}; S.lvEdit = false; S.cd = null; S.find = null; $('findBox').textContent = ''; $('findBtn').hidden = true; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
+    csvReset(); qFree(); S.ev = ''; S.evKeep = undefined; evNames = []; S.book = b; S.rid = ''; S.allCat = ''; S.allScope = ''; S.added = null; S.pend = null; S.sumStale = true; S.fresh = {}; S.lvEdit = false; S.cd = S.cdLost = null; S.find = null; $('findBox').textContent = ''; $('findBtn').hidden = true; sumLoading = false; clearTimeout(sumTimer); sumStatus('');
     if (S.sumMonth === undefined) S.sumMonth = null;
     if (!S.hist) S.hist = {};
     document.body.className = b === 'me' ? 'me' : '';
@@ -1561,11 +1561,12 @@
         sumLoading = false; S.sumStale = v !== sumVer;
         if (S.sumStale) { setTimeout(loadSummary, 0); if (S.sum) return; }   // có thay đổi trong lúc tải: bỏ số cũ này, tải lại
         S.sum = s; if (isNow()) S.pend = null;
+        if (S.cdLost && S.cdLost.unsure && !S.cdLost.busy && S.cd !== S.cdLost) S.cdLost = null;   // đã thấy số thật
         if (!isMe()) try { localStorage.setItem('sumCache', JSON.stringify(s)); } catch (e) {}
         renderBadge();
         if (onSumTab()) { if (!S.bgEdit && !S.lvEdit && !S.cd) showSummary(); sumStatus(''); }
       }, function (err) {
-        sumLoading = false;
+        sumLoading = false; if (S.cdLost) S.cdLost.check = false;
         if (!onSumTab()) return;
         if (S.sum) sumStatus('Chưa cập nhật được: ' + (err.message || err), 'err');
         else sumBox().textContent = 'Lỗi: ' + (err.message || err);
@@ -1651,7 +1652,7 @@
     [S.data, kept.fam.data, kept.me.data].forEach(function (d) { if (d) d.today = t; });
     if (month) [S, kept.fam, kept.me].forEach(function (k) { if (!k.viewYear) { k.sumMonth = null; k.repMonth = k.boMonth = null; k.cmpMonth = undefined; } });
     if (S.data && built) { if (!S.edit && $('date').value === was) setDate(t); else markDay(); }
-    if (S.cd && S.cd.date === was) { S.cd.date = t; S.cd.rid = ''; renderCards(); }
+    if (S.cd && S.cd !== S.cdLost && !S.cd.lost && S.cd.date === was) { S.cd.date = t; S.cd.rid = ''; renderCards(); }
     reloadAll(); return true;
   }
   /** Tải lại số của cả hai sổ. Đang gõ dở ở một form thì chờ tới khi xong, để không mất phần đang gõ. */
@@ -2008,7 +2009,7 @@
   }
   /** Sổ thẻ chung cho hai phần, mở từ phần nào cũng thấy như nhau; khoản cá nhân nhập từ app chỉ ghi "Cá nhân". */
   function renderCards() {
-    renderTitle(); renderBadge();
+    renderTitle(); renderBadge(); cdCheck();
     var body = $('cardBody'), cards = (S.sum && S.sum.cards) || []; body.textContent = '';
     var good = cards.filter(function (c) { return !c.error; }), c = cards.filter(function (x) { return x.code === S.cardSel; })[0] || cards[0];
     if (S.cd && S.cd.kind === 'sk') { if (c && c.bill && S.cd.code === c.code) { body.appendChild(billCard(c)); return; } S.cd = null; }
@@ -2038,7 +2039,7 @@
         b.appendChild(el('span', null, 'Hạn mức ' + fmt(x.limit)));
         b.appendChild(el('span', null, 'Khả dụng ' + short(x.available)));
       }
-      b.addEventListener('click', function () { S.cardSel = x.code; S.cd = S.cd && S.cd.kind === 'phi' && !S.cd.edit ? newFee(x.code) : null; S.cardTerm = null; renderCards(); }); two.appendChild(b);
+      b.addEventListener('click', function () { S.cardSel = x.code; S.cd = S.cd && S.cd.kind === 'phi' && !S.cd.edit && !S.cdLost ? newFee(x.code) : null; S.cardTerm = null; renderCards(); }); two.appendChild(b);
     });
     top.appendChild(two); body.appendChild(top);
     if (!c) return;
@@ -2048,7 +2049,7 @@
       var ac = el('div', 'cact'), n = dueOf(c) ? c.due.left : 0;
       [['pay', n ? 'Trả ' + fmt(n) + 'đ' : 'Trả nợ'], ['back', 'Hoàn tiền'], ['ho', 'Chi hộ']].forEach(function (k) {
         var b = el('button', k[0] === 'pay' && n ? 'main' : '', k[1]); b.type = 'button';
-        b.addEventListener('click', function () { S.cd = { code: c.code, kind: k[0], book: k[0] === 'back' && isBack(c.code) ? 'fam' : '', amount: k[0] === 'pay' && n ? fmt(n) : '', note: '', date: S.data.today, rid: '' }; renderCards(); }); ac.appendChild(b);
+        b.addEventListener('click', function () { if (cdBack()) return; S.cd = { code: c.code, kind: k[0], book: k[0] === 'back' && isBack(c.code) ? 'fam' : '', amount: k[0] === 'pay' && n ? fmt(n) : '', note: '', date: S.data.today, rid: '' }; renderCards(); }); ac.appendChild(b);
       });
       top.appendChild(ac);
     }
@@ -2091,8 +2092,8 @@
     }
     if (items.length) { var m = el('button', 'more', !n ? 'Xem từng lần (' + items.length + ')' : n < items.length ? 'Xem thêm' : 'Thu gọn'); m.type = 'button'; if (!n) m.style.borderTop = '0'; m.addEventListener('click', function () { S.perkList = !n ? 8 : n < items.length ? n + 30 : 0; renderCards(); }); top.appendChild(m); }
     var two = el('div', 'cact'), vb = el('button', null, '+ Voucher'); vb.type = 'button';
-    vb.addEventListener('click', function () { S.cd = { kind: 'vc', amount: '', desc: '', cat: '', date: S.data.today, all: false, rid: '' }; renderCards(); window.scrollTo(0, 0); }); two.appendChild(vb);
-    var fb = el('button', null, '+ Phí ' + c.code); fb.type = 'button'; fb.addEventListener('click', function () { S.cd = newFee(c.code); renderCards(); window.scrollTo(0, 0); }); two.appendChild(fb); top.appendChild(two);
+    vb.addEventListener('click', function () { if (cdBack()) return; S.cd = { kind: 'vc', amount: '', desc: '', cat: '', date: S.data.today, all: false, rid: '' }; renderCards(); window.scrollTo(0, 0); }); two.appendChild(vb);
+    var fb = el('button', null, '+ Phí ' + c.code); fb.type = 'button'; fb.addEventListener('click', function () { if (cdBack()) return; S.cd = newFee(c.code); renderCards(); window.scrollTo(0, 0); }); two.appendChild(fb); top.appendChild(two);
   }
   /** Số tiền lần gần nhất của loại phí này ở thẻ này, 0 nếu chưa có. Sổ cũ ghi phí SMS là "Phí thẻ" hoặc "SMS". */
   function lastFee(code, name) {
@@ -2145,10 +2146,9 @@
       if (!num()) { er.textContent = 'Nhập giá trị voucher'; return; }
       if (!cd.cat) { er.textContent = 'Chọn nhóm'; return; }
       if (!cd.rid) { S.rid = ''; cd.rid = rid(); S.rid = ''; }
-      ok.disabled = true; er.textContent = '';
-      call('voucher', { entry: { amount: num(), desc: cd.desc.trim(), cat: cd.cat, date: dt.value, rid: cd.rid } }, function (d) { if (d.perks) S.sum.perks = d.perks; S.cd = null; S.perkOpen = true; S.sumStale = true; keepSum(); renderCards(); window.scrollTo(0, 0); reloadAll(); }, function (e) { ok.disabled = false; er.textContent = e.message; });
+      cdSend(cd, 'voucher', { entry: { amount: num(), desc: cd.desc.trim(), cat: cd.cat, date: dt.value, rid: cd.rid } }, function (d) { if (d.perks) S.sum.perks = d.perks; if (S.cd === cd) S.cd = null; S.perkOpen = true; S.sumStale = true; keepSum(); renderCards(); window.scrollTo(0, 0); reloadAll(); }); cdLock(cd, card, ok, [no, x0]);
     });
-    ac.appendChild(no); ac.appendChild(ok); card.appendChild(ac); card.appendChild(er); paint(); show(); return card;
+    ac.appendChild(no); ac.appendChild(ok); card.appendChild(ac); card.appendChild(er); paint(); show(); er.textContent = cd.err || ''; cdLock(cd, card, ok, [ok, no, x0]); return card;
   }
   function dm(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); }
   function day4(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4); }
@@ -2310,13 +2310,40 @@
       function (e) { cardFixing = false; if (e.unsure || e.auth) cardTimer = setTimeout(fixCard, 15000); else { cSet(x.code, x.id); fixCard(); } }, 'queue');
   }
   window.addEventListener('online', fixCard);
+  /* Khoản mới ở tab Thẻ (và một lần đối chiếu) đang gửi, hoặc đã gửi mà mất trả lời: giữ nguyên nội dung và mã trong S.cdLost, khóa các ô, chỉ cho gửi lại
+     đúng lần đó, để không thành hai khoản. Đóng form thì tải lại sổ thẻ; chưa tải được mà bấm nhập khoản khác thì mở lại form đang dở. */
+  function cdSend(cd, action, args, ok) {
+    if (!cd.unsure) cd.args = args;
+    cd.err = ''; cd.busy = true; S.cdLost = cd;
+    call(action, cd.args, function (d) { cd.busy = false; if (S.cdLost === cd) S.cdLost = null; ok(d); }, function (e) {
+      cd.busy = false;
+      if (e.unsure) { cd.unsure = true; cd.check = false; sumVer++; S.sumStale = true; } else if (!cd.unsure) S.cdLost = null;
+      cd.err = e.unsure ? 'Mạng chậm nên chưa rõ đã lưu chưa. Bấm Lưu lại, app sẽ không ghi trùng. Muốn đổi số thì lưu xong rồi bấm vào khoản đó để sửa.' : e.message;
+      if (!$('tab-card').hidden) { renderCards(); if (S.cd !== cd) sumStatus(cd.err, 'err'); }
+    });
+  }
+  function cdLock(cd, box, ok, keep) {
+    if (S.cdLost !== cd) return;
+    box.querySelectorAll('input, button').forEach(function (x) { if (keep.indexOf(x) < 0) x.disabled = true; });
+    ok.disabled = !!cd.busy; ok.textContent = cd.busy ? 'Đang lưu…' : 'Lưu lại';
+  }
+  /** Còn khoản chưa rõ kết quả thì mở lại form đó. Trả về true nếu đã mở. */
+  function cdBack() {
+    if (!S.cdLost) return false;
+    S.cd = S.cdLost; if (S.cd.code) S.cardSel = S.cd.code; renderCards(); window.scrollTo(0, 0); return true;
+  }
+  /** Đã rời form mà chưa rõ kết quả: tải lại sổ thẻ một lần. */
+  function cdCheck() {
+    var l = S.cdLost; if (!l || !l.unsure || l.busy || l.check || S.cd === l) return;
+    l.check = true; setTimeout(loadSummary, 0);
+  }
   function cardForm(c) {
     if (S.cd.kind === 'bu') return lateForm(c);
     var cd = S.cd, was0 = cd.edit, plus = cd.kind === 'ho' || cd.kind === 'phi', debt0 = c.debt + (was0 ? plus ? -was0.amount : was0.amount : 0), f = el('div', 'lvform'), i = el('input'), pv = el('div', 'hint'), dt = el('input'), er = el('div', 'hint over1'), fills = el('div', 'fills'), hint = el('div', 'hint');
     // Cùng cách gõ với màn Nhập: 50 là 50.000đ
     var num = function () { var n = Number(i.value.replace(/[^\d]/g, '')) || 0; return n < 1000 ? n * 1000 : n; };
     var after = function () {
-      var n = num(); cd.amount = i.value; cd.rid = '';
+      var n = num(); cd.amount = i.value; if (S.cdLost !== cd) cd.rid = '';
       pv.textContent = n ? '= ' + fmt(n) + 'đ. Dư nợ ' + (plus ? 'thành ' + fmt(debt0 + n) : 'còn ' + fmt(debt0 - n)) + 'đ' : 'Gõ 50 = 50.000đ';
     };
     var paint = function () {
@@ -2361,25 +2388,25 @@
         var moved = cd.book || (cd.kind === 'back' && was0.ch), fee = cd.kind === 'phi' && !!cd.book, id = (cd.kind === 'phi' ? 'the-phi-' : 'the-') + cd.rid;
         var bad = function (e) { cardBusy = false; ok.disabled = false; if (S.cd !== cd) fixCard(); return e; };
         var drop = function () {
-          i.disabled = dt.disabled = ni.disabled = cd.added = true; cd.lost = false; no.textContent = 'Đóng'; cSet(c.code, id); cSet(c.code, was0.id, true);
+          i.disabled = dt.disabled = ni.disabled = cd.added = true; cd.lost = false; if (S.cdLost === cd) S.cdLost = null; no.textContent = 'Đóng'; cSet(c.code, id); cSet(c.code, was0.id, true);
           call('cardDel', { code: c.code, id: was0.id }, function (d) { cardBusy = false; cSet(c.code, was0.id); cardSaved(d, moved); fixCard(); }, function (e) { er.textContent = 'Đã ghi khoản mới nhưng chưa xóa được khoản cũ (' + bad(e).message + '). Bấm Cập nhật lần nữa, hoặc đóng lại, app sẽ tự xóa.'; });
         };
         cardBusy = cd.sent = true;
         if (cd.added) { drop(); return; }
         if (!fee) cSet(c.code, id, true);   // phí ghi kèm sổ chi tiêu thì không xóa được từ đây
         call('card', { entry: { code: c.code, kind: cd.kind, amount: num(), date: dt.value, note: cd.kind === 'ho' || cd.kind === 'phi' ? cd.note.trim() : '', book: cd.book, rid: cd.rid } }, drop, function (e) {
-          if (!e.unsure) cSet(c.code, id); else if (fee) cd.lost = true;
+          if (!e.unsure) cSet(c.code, id); else if (fee) { cd.lost = cd.unsure = true; S.cdLost = cd; f.querySelectorAll('input, button').forEach(function (x) { if (x !== ok && x !== no) x.disabled = true; }); }   // khóa ô: phí đã ghi thì không tự dọn được
           er.textContent = !bad(e).unsure ? e.message : 'Mạng chậm nên chưa rõ đã lưu chưa. Bấm Cập nhật lại, app sẽ không ghi trùng.' + (fee ? '' : ' Bấm Hủy thì giữ khoản cũ.');
         });
         return;
       }
-      call('card', { entry: { code: c.code, kind: cd.kind, amount: num(), date: dt.value, note: cd.kind === 'ho' || cd.kind === 'phi' ? cd.note.trim() : '', book: cd.book, rid: cd.rid } }, function (d) { cardSaved(d, cd.book); }, function (e) { ok.disabled = false; er.textContent = e.message; });
+      cdSend(cd, 'card', { entry: { code: c.code, kind: cd.kind, amount: num(), date: dt.value, note: cd.kind === 'ho' || cd.kind === 'phi' ? cd.note.trim() : '', book: cd.book, rid: cd.rid } }, function (d) { cardSaved(d, cd.book, cd); }); cdLock(cd, f, ok, [no]);
     });
-    ok.disabled = feeLocked(cd); ac.appendChild(no); ac.appendChild(ok); f.appendChild(ac); if (was0) f.appendChild(delRow(c, was0, er)); f.appendChild(er); paint(); after(); return f;
+    ok.disabled = feeLocked(cd); ac.appendChild(no); ac.appendChild(ok); f.appendChild(ac); if (was0) f.appendChild(delRow(c, was0, er)); f.appendChild(er); paint(); after(); er.textContent = cd.err || ''; cdLock(cd, f, ok, [ok, no]); return f;
   }
 
-  function cardSaved(d, moved) {
-    S.sum.cards = d.cards; if (d.perks) S.sum.perks = d.perks; S.cd = null; if (moved) S.sumStale = true;
+  function cardSaved(d, moved, cd) {
+    S.sum.cards = d.cards; if (d.perks) S.sum.perks = d.perks; if (!cd || S.cd === cd) S.cd = null; if (moved) S.sumStale = true;
     keepSum(); renderCards(); window.scrollTo(0, 0); if (moved) reloadAll();
   }
   /** Nút xóa một dòng app ghi ở sổ thẻ, bấm hai lần mới xóa. */
@@ -2388,7 +2415,7 @@
     b.addEventListener('click', function () {
       if (b.textContent === 'Xóa khoản này') { b.textContent = 'Bấm lại để xóa'; b.className = 'del confirm'; return; }
       b.disabled = true;
-      call('cardDel', { code: c.code, id: x.id }, function (d) { cardSaved(d, x.kind === 'back'); }, function (e) { b.disabled = false; er.textContent = e.message; });
+      call('cardDel', { code: c.code, id: x.id }, function (d) { cardSaved(d, x.kind === 'back'); }, function (e) { b.disabled = false; er.textContent = e.message; if (e.unsure) { sumVer++; S.sumStale = true; loadSummary(); } });
     });
     return w;
   }
