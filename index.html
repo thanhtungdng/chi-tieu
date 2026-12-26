@@ -1281,8 +1281,10 @@
   function clearEntry() {
     $('amount').value = ''; $('preview').textContent = 'Gõ 50 = 50.000đ'; $('desc').value = ''; $('note').value = '';
     $('month').value = ''; $('neg').checked = false; S.cat = '';
-    S.single = ''; askFix(); refundUI(); renderCats(); renderPeople();
+    S.single = ''; evBack(); askFix(); refundUI(); renderCats(); renderPeople();
   }
+  /** Sửa xong một khoản đang chờ gửi: trả lại sự kiện đang gắn trước đó, không để nhãn của khoản kia dính sang khoản sau. */
+  function evBack() { if (S.evKeep !== undefined) { S.ev = S.evKeep; S.evKeep = undefined; renderEv(); } }
 
   /* ---------------- Tải dữ liệu về máy ----------------
      Tải từng năm của sổ đang xem rồi ghép thành một file CSV. Không đi qua chỗ nào khác ngoài máy chủ của app. */
@@ -1414,7 +1416,7 @@
           qDrop(e.rid); renderData(); qShow();
           if (!x.err && x.tries) msg('Đã bỏ khoản chờ gửi. Nếu lần gửi trước đã tới máy chủ thì khoản này sẽ hiện ở Gần đây, xóa ở đó.', 'warn');
         };
-        (x.hold ? [['Thôi sửa', function () { setEv(''); resetForm(); qFree(); pump(); }]] : (x.err ? [['Gửi lại', resend]] : []).concat([['Sửa', function () { qEdit(x); }], ['Bỏ', drop]])).forEach(function (k) {
+        (x.hold ? [['Thôi sửa', function () { evBack(); resetForm(); qFree(); pump(); }]] : (x.err ? [['Gửi lại', resend]] : []).concat([['Sửa', function () { qEdit(x); }], ['Bỏ', drop]])).forEach(function (k) {
           var b = el('button', 'undo', k[0]); b.type = 'button'; b.addEventListener('click', function () { k[1](b); }); a.appendChild(b);
         });
         mid.appendChild(a);
@@ -1429,7 +1431,7 @@
     if (S.busy || S.edit || $('amount').value || $('desc').value) { msg('Lưu hoặc xóa phần đang nhập trước, rồi bấm Sửa.', 'warn'); window.scrollTo(0, 0); return; }
     if (sending === x.e.rid) return;
     var e = x.e; qFree(); qSet(e.rid, { hold: true }); resetForm(); S.rid = e.rid;   // giữ mã cũ: lỡ máy chủ đã ghi rồi thì cũng không thành hai dòng
-    $('amount').value = String(Math.abs(e.amount)); $('neg').checked = e.amount < 0; $('desc').value = e.desc; $('note').value = evCut(e.note); setEv(evOf(e.note)); $('month').value = e.month || '';
+    $('amount').value = String(Math.abs(e.amount)); $('neg').checked = e.amount < 0; $('desc').value = e.desc; if (S.evKeep === undefined) S.evKeep = S.ev || ''; $('note').value = evCut(e.note); setEv(evOf(e.note)); $('month').value = e.month || '';
     S.cat = e.cat; S.pay = e.pay; if (e.to) { S.from = e.person; S.to = e.to; } else S.person = e.person;
     if (e.note || e.month) $('formCard').querySelector('details').open = true;
     setDate(e.date); $('amount').dispatchEvent(new Event('input')); renderPays(); renderCats(); renderPeople(); renderData(); qShow(); window.scrollTo(0, 0);
