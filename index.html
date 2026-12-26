@@ -311,7 +311,9 @@
   .fyr { display:flex; align-items:center; gap:10px; width:100%; border:0; background:none; font:inherit; font-size:14px; color:var(--ink); padding:6px 0; text-align:left; } .fyr:first-of-type { margin-top:6px; }
   .fyr .y { width:38px; } .fyr .tr { flex:1; height:8px; border-radius:99px; background:var(--track); overflow:hidden; } .fyr .tr span { display:block; height:100%; border-radius:99px; background:var(--acc); }
   .fyr b { width:62px; text-align:right; } .fyr i { width:62px; text-align:right; font-style:normal; font-size:12px; color:var(--mute); } .fyr.off { opacity:.4; } .fyr.on .y { font-weight:700; color:var(--acc); }
+  @media (max-width:369px) { header { gap:2px; padding-left:14px; padding-right:12px; } header h1 { font-size:18px; } #bookbar button { font-size:13px; padding:8px 9px; } #dateRow .dbox::after { content:none; } }
   @media (max-width:350px) { #findBtn { width:28px; } header { gap:2px; padding-left:14px; padding-right:12px; } header h1 { font-size:16px; } #bookbar button { font-size:12.5px; padding:8px 7px; } }
+  @media (max-width:350px) { #dateRow { gap:6px; } #dateRow .dl { display:none; } #dateRow .seg button { font-size:13px; padding:6px 2px; } #dateRow .dbox { padding:6px 8px; font-size:15px; } .lbl button ~ .replink3 { clear:right; margin:2px 0 0; } }
   body.me .dl1 .dn1 { white-space:normal; line-height:1.2; }
   .lock { max-width:320px; margin:18px auto 0; text-align:center; }
   .lock h2 { font-size:19px; margin:0 0 4px; } .lock p { margin:0; color:var(--mute); font-size:14px; }
