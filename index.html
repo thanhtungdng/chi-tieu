@@ -60,6 +60,8 @@
   .cat .ht { font-size:9.5px; font-style:italic; color:var(--mute); line-height:1.2; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   .cat.on { border-color:var(--acc); background:var(--acc-soft); }
   .row2 { display:flex; gap:8px; }
+  .pm { position:absolute; left:6px; top:0; bottom:0; display:flex; align-items:center; gap:4px; } .pm button { width:38px; height:38px; border:0; border-radius:10px; background:var(--track); color:var(--acc); font:inherit; font-size:21px; font-weight:600; line-height:1; padding:0; }
+  .amount-wrap #amount { padding-left:94px; } #amount:disabled ~ .pm { display:none; }
   .row2 > .seg { flex:1.15; } .row2 > .seg button { white-space:nowrap; font-size:14px; padding:10px 4px; } .row2 > input { flex:1; min-width:0; }
   details { margin-top:14px; }
   details summary { color:var(--acc); font-size:14px; font-weight:600; list-style:none; }
@@ -460,7 +462,7 @@
       <div class="lbl">Số tiền</div>
       <div class="amount-wrap">
         <input id="amount" inputmode="numeric" autocomplete="off" placeholder="0">
-        <span class="cur">đ</span><span class="minus" id="minus" hidden>−</span>
+        <span class="cur">đ</span><span class="minus" id="minus" hidden>−</span><span class="pm" data-for="amount"><button type="button" aria-label="Cộng">+</button><button type="button" aria-label="Trừ">−</button></span>
       </div>
       <input type="checkbox" id="neg" hidden>
       <div class="pvrow"><button type="button" class="reflink" id="negLbl">Hoàn tiền</button><button type="button" class="refchip" id="refChip" hidden>Khoản hoàn tiền <b>✕</b></button><div class="preview" id="preview">Gõ 50 = 50.000đ</div></div>
@@ -793,12 +795,35 @@
   }
 
   /* ---------------- Nhập ---------------- */
+  /** Tính ô số tiền, có thể là phép cộng trừ: "120+35-8". Từng số dưới 1.000 đều là nghìn đồng, như khi gõ một số.
+   *  n: kết quả; many: có phép tính; text: viết đủ từng số; low: số nhỏ bất thường trong phép tính (1200 là 1.200đ, không phải 1,2 triệu). */
+  function calc(raw) {
+    var o = { n: 0, many: false, text: '', low: 0 };
+    var list = (raw.replace(/[−–]/g, '-').match(/[+-]?[^+-]+/g) || []).map(function (t) { var v = Number(t.replace(/[^\d]/g, '')); if (v < 1000) v *= 1000; else if (v < 5000) o.low = v; return t.charAt(0) === '-' ? -v : v; }).filter(Boolean);
+    if (list.length) list[0] = Math.abs(list[0]);
+    list.forEach(function (v, i) { var a = Math.abs(v); o.n += v; o.text += (i ? (v < 0 ? ' − ' : ' + ') : '') + fmt(a); });
+    o.many = list.length > 1; if (!o.many) o.low = 0;
+    return o;
+  }
   function parseAmount() {
-    var raw = $('amount').value.replace(/[^\d]/g, '');
-    if (!raw) return 0;
-    var n = Number(raw);
-    if (n < 1000) n = n * 1000;
-    return $('neg').checked ? -n : n;
+    var n = calc($('amount').value).n;
+    return n <= 0 ? 0 : $('neg').checked ? -n : n;
+  }
+  /** Bàn phím số của iPhone không có dấu cộng trừ, nên có hai nút trong ô. */
+  function pmBuild() {
+    document.querySelectorAll('.pm').forEach(function (box) {
+      var inp = $(box.getAttribute('data-for'));
+      box.querySelectorAll('button').forEach(function (b) {
+        b.addEventListener('mousedown', function (e) { e.preventDefault(); });   // giữ bàn phím đang mở
+        b.addEventListener('click', function () {
+          if (document.activeElement !== inp) inp.focus();
+          var v = inp.value, at = inp.selectionStart === inp.selectionEnd ? inp.selectionStart : v.length;   // đang chọn cả ô thì viết tiếp ở cuối
+          var pre = v.slice(0, at).replace(/[+−–-]\s*$/, ''), op = pre ? b.textContent : '';   // bấm nhầm dấu thì dấu sau thay dấu trước
+          inp.value = pre + op + v.slice(at); inp.setSelectionRange((pre + op).length, (pre + op).length);
+          inp.dispatchEvent(new Event('input')); inp.scrollLeft = inp.scrollWidth;
+        });
+      });
+    });
   }
   function isoOffset(days) {
     var p = S.data.today.split('-').map(Number);
@@ -948,9 +973,10 @@
   function buildAdd() {
     for (var m = 1; m <= 12; m++) { var o = el('option', null, 'Tháng ' + m); o.value = m; $('month').appendChild(o); }
     $('amount').addEventListener('input', function () {
-      var n = parseAmount(); $('preview').textContent = n ? '= ' + fmt(n) + ' đ' : 'Gõ 50 = 50.000đ'; dropSure(); refundUI();
+      var n = parseAmount(), c = calc($('amount').value); $('preview').textContent = c.many ? (n < 0 ? '−(' + c.text + ')' : c.text) + ' = ' + fmt(n || c.n) + ' đ' : n ? '= ' + fmt(n) + ' đ' : 'Gõ 50 = 50.000đ'; dropSure(); refundUI();
       if (S.edit && S.edit.kind) meterCalc(false);
     });
+    pmBuild();
     $('negLbl').addEventListener('click', function () { setNeg(!$('neg').checked); }); $('refChip').addEventListener('click', function () { setNeg(false); });
     $('desc').addEventListener('input', showSugg); $('desc').addEventListener('focus', showSugg);
     $('desc').addEventListener('blur', function () { $('sugg').hidden = true; });
@@ -995,6 +1021,7 @@
     var d = $('date').value, a = Math.abs(amount), ed = S.edit, t = [];
     if (d > S.data.today && !(ed && ed.iso === d)) t.push('Ngày ' + day4(d) + ' là sau hôm nay.');
     if (a >= BIG && !(ed && Math.abs(ed.amount) === a)) t.push('Số tiền là ' + fmt(a) + 'đ.');
+    var low = calc($('amount').value).low; if (low) t.push('Trong phép tính có số chỉ ' + fmt(low) + 'đ.');
     return t.join(' ');
   }
   /** Khoản giống khoản sắp nhập: cùng ngày, cùng số tiền, cùng nhóm. Tìm trong danh sách Gần đây, hàng chờ và số tổng hợp đang có trên máy. */
@@ -1029,7 +1056,7 @@
   function refundUI() {
     var on = $('neg').checked, a = $('amount'), c = refundUI.c || (refundUI.c = document.createElement('canvas').getContext('2d'));
     $('formCard').classList.toggle('refund', on);
-    $('minus').hidden = $('refChip').hidden = !on;
+    $('refChip').hidden = !on; $('minus').hidden = !on || calc(a.value).many;
     $('negLbl').hidden = on || isMove(S.cat) || !!(S.edit && S.edit.kind);
     c.font = '700 22px ' + getComputedStyle(a).fontFamily;
     $('minus').style.right = 38 + c.measureText(a.value || '0').width + 'px';
@@ -1180,6 +1207,7 @@
   function saveFixed() {
     var r = S.edit, amount = parseAmount();
     if (S.badIndex) { msg(S.badIndex, 'err'); $('mtIndex').focus(); return; }
+    if (!amount && calc($('amount').value).many) { msg('Kết quả phép tính phải lớn hơn 0', 'err'); $('amount').focus(); return; }
     if (!amount && (S.paid || r.index === undefined)) { msg('Nhập số tiền', 'err'); $('amount').focus(); return; }
     if (S.paid && !$('date').value) { msg('Chọn ngày', 'err'); return; }
     var odd = S.paid ? oddText(amount) : '';
@@ -1217,7 +1245,7 @@
     if (askFix(true)) { msg('Chọn khoản lẻ hay khoản tháng ở dưới ô Nội dung trước khi lưu', 'warn'); $('fixAsk').scrollIntoView({ block: 'center' }); return; }
     if (S.edit && S.edit.kind) { saveFixed(); return; }
     var amount = parseAmount();
-    if (!amount) { msg('Nhập số tiền', 'err'); $('amount').focus(); return; }
+    if (!amount) { msg(calc($('amount').value).many ? 'Kết quả phép tính phải lớn hơn 0' : 'Nhập số tiền', 'err'); $('amount').focus(); return; }
     if (!S.cat) { msg('Chọn phân loại', 'err'); return; }
     if (!$('date').value) { msg('Chọn ngày', 'err'); return; }
     if (isSmall(amount)) { askSmall(amount); return; }
