@@ -1250,10 +1250,12 @@
   }
   /* ---------------- Sự kiện ----------------
      Một dịp như Tết hay chuyến đi thường trải trên nhiều nhóm. Tên sự kiện ghi ở cuối ô Ghi chú, dạng "#Tết 2027", nên không cần thêm cột trong sheet
-     và gõ tay trong sheet cũng được. Tổng của từng sự kiện xem ở màn Tìm. */
-  function evOf(note) { var m = /(?:^|\s)#([^#]+)$/.exec(note || ''); return m ? m[1].trim() : ''; }
-  function evCut(note) { return evOf(note) ? note.replace(/(?:^|\s)#[^#]+$/, '').trim() : note || ''; }
-  function noteVal() { var t = $('note').value.trim(); return S.ev ? (t ? t + ' ' : '') + '#' + S.ev : t; }
+     và gõ tay trong sheet cũng được. Tổng của từng sự kiện xem ở màn Tìm.
+     Sau # là một con số ("biên lai #12 garage An") thì là ghi chú thường. Sự kiện có tên bắt đầu bằng con số ("30 tháng 4") thì ghi hai dấu ##. */
+  var EVNUM = /^\d+(\s|$)/;
+  function evOf(note) { var m = /(?:^|\s)(##?)([^#]+)$/.exec(note || ''), k = m ? m[2].trim() : ''; return m && m[1] === '#' && EVNUM.test(k) ? '' : k; }
+  function evCut(note) { return evOf(note) ? note.replace(/(?:^|\s)##?[^#]+$/, '').trim() : note || ''; }
+  function noteVal() { var t = $('note').value.trim(); return S.ev ? (t ? t + ' ' : '') + (EVNUM.test(S.ev) ? '##' : '#') + S.ev : t; }
   /** Các sự kiện đã dùng, mới nhất trước: { name, n, sum, from, to }. */
   function evList() {
     var by = {}, add = function (x) {
