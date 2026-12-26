@@ -67,6 +67,7 @@
   #save { width:100%; margin-top:16px; font:inherit; font-size:18px; font-weight:700; padding:15px; border:0; border-radius:14px; background:var(--acc); color:var(--on); }
   #save:disabled { opacity:.55; }
   #save.confirm { background:var(--err); }
+  .lvform > .over1, .dc > .over1 { scroll-margin-bottom:110px; }
   #msg { scroll-margin-bottom:110px; min-height:20px; margin-top:10px; font-size:14px; text-align:center; }
   #msg.err, #msg.warn { color:var(--err); } #msg.ok { color:var(--acc); }
   ul.list { list-style:none; margin:0; padding:0; }
@@ -2324,13 +2325,13 @@
       cd.busy = false;
       if (e.unsure) { cd.unsure = true; cd.check = false; sumVer++; S.sumStale = true; } else if (!cd.unsure) S.cdLost = null;
       cd.err = e.unsure ? 'Mạng chậm nên chưa rõ đã lưu chưa. Bấm Lưu lại, app sẽ không ghi trùng. Muốn đổi số thì lưu xong rồi bấm vào khoản đó để sửa.' : e.message;
-      if (!$('tab-card').hidden) { renderCards(); if (S.cd !== cd) sumStatus(cd.err, 'err'); }
+      if (!$('tab-card').hidden) { renderCards(); if (S.cd !== cd) sumStatus(cd.err, 'err'); else $('cardBody').querySelectorAll('.lvform > .over1, .dc > .over1').forEach(function (x) { if (x.textContent === cd.err) x.scrollIntoView({ block: 'nearest' }); }); }
     });
   }
   /** Số lớn bất thường ở tab Thẻ: hỏi lại một lần như tab Nhập. skip: các số do app gợi ý thì không hỏi. */
   function cdBig(cd, n, er, ok, skip) {
     if (n < BIG || cd.big === n || S.cdLost === cd || skip.indexOf(n) >= 0) return false;
-    cd.big = n; er.textContent = 'Số tiền là ' + fmt(n) + 'đ, có đúng không? Bấm lại để lưu.'; ok.textContent = 'Đúng, lưu ' + fmt(n) + 'đ'; return true;
+    cd.big = n; er.textContent = 'Số tiền là ' + fmt(n) + 'đ, có đúng không? Bấm lại để lưu.'; ok.textContent = 'Đúng, lưu ' + fmt(n) + 'đ'; er.scrollIntoView({ block: 'nearest' }); return true;
   }
   function cdLock(cd, box, ok, keep) {
     if (S.cdLost !== cd) return;
