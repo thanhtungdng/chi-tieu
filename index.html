@@ -3006,7 +3006,7 @@
     rows.forEach(function (r) { r.future = r.m > run; r.over = !r.future && r.budget > 0 && r.v > r.budget; });
     if (!S.repMonth) S.repMonth = Math.min(12, Math.max(1, run));
 
-    if (isMe() && s.fam) { body.appendChild(bothChart(s, run)); body.appendChild(assetCard()); }
+    if (isMe() && s.fam) body.appendChild(bothChart(s, run));
     var card = el('div', 'card');
     card.appendChild(el('div', 'lbl', (isMe() && s.fam ? 'Chi cá nhân và dự chi năm ' : 'Thực chi và dự chi năm ') + Y));
 
@@ -3076,6 +3076,7 @@
     if (s.prev) body.appendChild(compareCard(s, run));
     if (!s.allTime || !s.allTime.byCat) body.appendChild(trendCard(s, run));   // máy chủ bản cũ: xu hướng từng nhóm nằm khung riêng
     if (s.allTime) body.appendChild(allCard(s));
+    if (isMe() && s.fam) body.appendChild(assetCard());   // cuối tab
   }
   /* ---- Số liệu mỗi tháng để chép sang app tài sản ---- */
   var AS_MIN = 500000, AS_FIXED = /^(phí quản lý|gửi xe|tiền nước|tiền điện)$/i;
