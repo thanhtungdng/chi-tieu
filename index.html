@@ -382,6 +382,16 @@
   .both td:last-child, .both tr.t td { font-weight:700; }
   .both i.sw { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; }
   .badge.fam { background:#e6f4f1; color:#0f7b6c; }
+  /* Số liệu mỗi tháng để chép sang app tài sản */
+  .asnav { display:flex; align-items:center; gap:8px; margin-bottom:6px; } .asnav b { flex:1; text-align:center; font-size:16px; }
+  .asnav button { flex:none; width:44px; height:40px; border:0; border-radius:10px; background:var(--track); color:var(--ink); font:inherit; font-size:20px; } .asnav button:disabled { opacity:.35; }
+  .asrow { display:flex; align-items:center; gap:10px; padding:7px 0; border-top:1px solid var(--line); } .asrow .n { flex:1; min-width:0; font-size:14px; } .asrow .n small { display:block; font-size:11.5px; color:var(--mute); }
+  .asrow b { font-size:16px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .cpy { flex:none; min-width:66px; min-height:36px; border:0; border-radius:10px; background:var(--acc-soft); color:var(--acc); font:inherit; font-size:13px; font-weight:600; padding:6px 8px; }
+  .asev { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--line); font-size:14px; } .asev input { appearance:auto; -webkit-appearance:auto; flex:none; padding:0; width:20px; height:20px; margin:0; accent-color:var(--acc); }
+  .asev span { flex:1; min-width:0; overflow-wrap:anywhere; } .asev small { display:block; font-size:11.5px; color:var(--mute); } .asev b { font-weight:600; font-variant-numeric:tabular-nums; }
+  .asnote { background:var(--soft); border-radius:10px; padding:10px 12px; margin:8px 0; font-size:13.5px; line-height:1.45; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
+  .astb tr.tap { cursor:pointer; } .astb tr.on td { background:var(--track); } .astb td:last-child { font-weight:400; } .astb td:nth-child(4) { font-weight:700; } .astb table { font-size:clamp(8.8px,2.9vw,13.5px); letter-spacing:-.25px; } .astb th { font-size:inherit; } .astb td + td, .astb th + th { padding-left:5px; }
   .evseg { margin-bottom:10px; } .evseg button { padding:7px 4px; font-size:13.5px; }
   .foot .thm button { text-decoration:none; padding:6px 10px; } .foot .thm button.on { color:var(--acc); font-weight:700; }
 </style>
@@ -699,7 +709,7 @@
   pickTheme(savedTheme());
 
   /* ---------------- Gia đình | Cá nhân ---------------- */
-  var KEYS = ['data', 'sum', 'sumMonth', 'repMonth', 'boMonth', 'trCat', 'trMonth', 'cmpMonth', 'viewYear', 'hist'], curTab = 'add';
+  var KEYS = ['data', 'sum', 'sumMonth', 'repMonth', 'boMonth', 'trCat', 'trMonth', 'cmpMonth', 'viewYear', 'hist', 'as', 'asAt', 'asOff', 'asFor', 'asAll'], curTab = 'add';
   function setBook(b) {
     if (b === S.book || S.busy) return;
     epoch++;
@@ -2990,7 +3000,7 @@
     rows.forEach(function (r) { r.future = r.m > run; r.over = !r.future && r.budget > 0 && r.v > r.budget; });
     if (!S.repMonth) S.repMonth = Math.min(12, Math.max(1, run));
 
-    if (isMe() && s.fam) body.appendChild(bothChart(s, run));
+    if (isMe() && s.fam) { body.appendChild(bothChart(s, run)); body.appendChild(assetCard()); }
     var card = el('div', 'card');
     card.appendChild(el('div', 'lbl', (isMe() && s.fam ? 'Chi cá nhân và dự chi năm ' : 'Thực chi và dự chi năm ') + Y));
 
@@ -3060,6 +3070,90 @@
     if (s.prev) body.appendChild(compareCard(s, run));
     if (!s.allTime || !s.allTime.byCat) body.appendChild(trendCard(s, run));   // máy chủ bản cũ: xu hướng từng nhóm nằm khung riêng
     if (s.allTime) body.appendChild(allCard(s));
+  }
+  /* ---- Số liệu mỗi tháng để chép sang app tài sản ---- */
+  var AS_MIN = 500000, AS_FIXED = /^(phí quản lý|gửi xe|tiền nước|tiền điện)$/i;
+  /** Số của năm y: sổ cá nhân và cả sổ gia đình (mọi người chi). Chỉ giữ trong bộ nhớ, tải lại khi có thay đổi. */
+  function assetYear(y) {
+    var all = S.as = S.as || {}, r = all[y] = all[y] || {}, v = epoch + '/' + sumVer;
+    if (r.ver === v) return r;
+    r.ver = v; r.err = '';
+    var put = function (k) { return function (d) { if (r.ver !== v) return; r[k] = d; draw(); }; };
+    var bad = function (e) { if (r.ver !== v) return; r.err = (e && e.message) || 'Lỗi không rõ'; draw(); };
+    var draw = function () { if (isMe() && !$('tab-rep').hidden && S.sum) renderReport(); };
+    call('year', { year: y }, put('fa'), bad, 'fam');
+    if (y !== S.data.year) call('year', { year: y }, put('me'), bad);
+    return r;
+  }
+  function copyText(text, b) {
+    var was = b.textContent, say = function (t) { b.textContent = t; setTimeout(function () { b.textContent = was; }, 1500); };
+    var old = function () {
+      var t = el('textarea'), ok = false; t.value = text; t.readOnly = true; t.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(t); t.select();
+      try { ok = document.execCommand('copy'); } catch (e) {} document.body.removeChild(t); say(ok ? 'Đã chép' : 'Chưa chép được');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { say('Đã chép'); }, old); else old();
+  }
+  /** Bốn số và ghi chú của một tháng (mặc định tháng vừa qua), kèm bảng 12 tháng. */
+  function assetCard() {
+    var view = isNow() ? S.data.year : S.viewYear, now = S.data.today.split('-').map(Number), last = now[0] * 12 + now[1] - 1;   // tháng tính liền mạch: năm * 12 + (tháng - 1)
+    var ys = (S.sum && S.sum.years || []).concat(S.data.year), first = Math.min.apply(null, ys) * 12;
+    if (S.asFor !== view) { S.asFor = view; S.asAt = Math.max(first, isNow() ? last - 1 : view * 12 + 11); }
+    var y = Math.floor(S.asAt / 12), m = S.asAt % 12, card = el('div', 'card'), r = assetYear(y), me = y === S.data.year ? S.sum : r.me, fa = r.fa;
+    var go = function (at) { S.asAt = at; renderReport(); };
+    card.appendChild(el('div', 'lbl', 'Số liệu cho app tài sản'));
+    var nav = el('div', 'asnav'), step = function (t, name, at, off) { var b = el('button', null, t); b.type = 'button'; b.setAttribute('aria-label', name); b.disabled = off; b.addEventListener('click', function () { go(at); }); nav.appendChild(b); };
+    step('‹', 'Tháng trước', S.asAt - 1, S.asAt <= first);
+    nav.appendChild(el('b', null, 'Tháng ' + (m + 1) + '/' + y + (S.asAt === last ? ' (đang chi)' : '')));
+    step('›', 'Tháng sau', S.asAt + 1, S.asAt >= last); card.appendChild(nav);
+    if (r.err) {
+      card.appendChild(el('div', 'hint over1', 'Chưa tải được số mới: ' + r.err));
+      var again = el('button', 'more', 'Thử lại'); again.type = 'button'; again.addEventListener('click', function () { r.ver = ''; renderReport(); }); card.appendChild(again);
+    }
+    if (!me || !fa) { if (!r.err) card.appendChild(el('div', 'loading', 'Đang tải…')); return card; }
+
+    var sum = function (cats, i) { return cats.reduce(function (a, c) { return a + (c.months[i] || 0); }, 0); };
+    var row = function (i) { var f = sum(me.fam.categories, i), p = sum(me.categories, i); return [f, p, f + p, sum(fa.categories, i)]; };
+    var v = row(m), move = sum(me.fam.categories.filter(function (c) { return c.icon === '🔁'; }), m);
+    [['Chi chung gia đình', 'phần ' + me.fam.name + ' trả' + (move ? ', gồm ' + fmt(move) + 'đ chuyển qua lại' : '')], ['Chi cá nhân'], ['Tổng chi', 'gia đình + cá nhân'], ['Chi cả nhà', 'cả sổ gia đình, mọi người chi']].forEach(function (k, i) {
+      var d = el('div', 'asrow'), n = el('div', 'n', k[0]), b = el('button', 'cpy', 'Chép'); if (k[1]) n.appendChild(el('small', null, k[1]));
+      b.type = 'button'; b.setAttribute('aria-label', 'Chép ' + k[0]); b.addEventListener('click', function () { copyText(String(Math.round(v[i])), b); });
+      d.appendChild(n); d.appendChild(el('b', null, fmt(v[i]))); d.appendChild(b); card.appendChild(d);
+    });
+
+    // Sự kiện: khoản trên 500k của cả hai sổ; phí quản lý, gửi xe, điện, nước tháng nào cũng có nên bỏ chọn sẵn
+    var big = (fa.events[m] || []).map(function (x) { return { x: x, own: false }; }).concat((me.events[m] || []).map(function (x) { return { x: x, own: true }; }))
+      .filter(function (o) { return o.x.amount > AS_MIN; }).sort(function (a, b) { return a.x.iso < b.x.iso ? -1 : a.x.iso > b.x.iso ? 1 : 0; });
+    var off = S.asOff = S.asOff || {}, name = function (o) { return o.x.desc || split(((o.own ? me : fa).categories.filter(function (c) { return c.code === o.x.cat; })[0] || { name: 'Không ghi nội dung' }).name).main; };
+    var key = function (o) { return [S.asAt, o.own, o.x.iso, o.x.desc, o.x.amount, o.x.id || o.x.row || ''].join('|'); };
+    var isOff = function (o) { var k = key(o); return k in off ? off[k] : !o.own && AS_FIXED.test(o.x.desc || ''); };
+    card.appendChild(el('div', 'lbl', 'Sự kiện, ghi chú (khoản trên 500k)'));
+    if (!big.length) card.appendChild(el('div', 'hint', 'Tháng này không có khoản nào trên 500k.'));
+    else {
+      var note = el('div', 'asnote'), cb = el('button', 'cpy', 'Chép ghi chú'), text = '';
+      var fill = function () { text = big.filter(function (o) { return !isOff(o); }).map(function (o) { return '- ' + name(o) + ' (' + short(o.x.amount) + ')'; }).join(' '); note.textContent = text || 'Chưa chọn khoản nào'; cb.disabled = !text; };
+      cb.type = 'button'; cb.addEventListener('click', function () { copyText(text, cb); }); fill(); card.appendChild(note); card.appendChild(cb);
+      card.appendChild(el('div', 'hint', 'Bỏ chọn khoản không muốn đưa vào ghi chú:'));
+      big.forEach(function (o) {
+        var l = el('label', 'asev'), c = el('input'), n = el('span', null, name(o)); c.type = 'checkbox'; c.checked = !isOff(o);
+        c.addEventListener('change', function () { off[key(o)] = !c.checked; fill(); });
+        n.appendChild(el('small', null, o.x.iso.slice(8, 10) + '/' + o.x.iso.slice(5, 7) + ' · ' + (o.own ? 'Cá nhân' : 'Gia đình' + (o.x.person ? ' · ' + o.x.person : ''))));
+        l.appendChild(c); l.appendChild(n); l.appendChild(el('b', null, fmt(o.x.amount))); card.appendChild(l);
+      });
+    }
+
+    var more = el('button', 'more', S.asAll ? 'Thu gọn' : 'Xem bảng 12 tháng của ' + y); more.type = 'button'; more.setAttribute('aria-expanded', String(!!S.asAll));
+    more.addEventListener('click', function () { S.asAll = !S.asAll; renderReport(); });
+    if (S.asAll) {
+      var box = el('div', 'both astb'), tb = el('table'), line = function (cells, tag, cls) { var t = el('tr', cls); cells.forEach(function (c) { t.appendChild(el(tag, null, c)); }); tb.appendChild(t); return t; }, total = [0, 0, 0, 0];
+      line(['', 'Gia đình', 'Cá nhân', 'Tổng chi', 'Cả nhà'], 'th');
+      for (var i = 0; i < 12 && y * 12 + i <= last; i++) (function (i) {
+        var q = row(i); q.forEach(function (n, j) { total[j] += n; });
+        line(['T' + (i + 1)].concat(q.map(fmt)), 'td', 'tap' + (i === m ? ' on' : '')).addEventListener('click', function () { go(y * 12 + i); });
+      })(i);
+      line(['Cộng'].concat(total.map(fmt)), 'td', 't'); box.appendChild(tb); card.appendChild(box);
+    }
+    card.appendChild(more);
+    return card;
   }
   /** Cột chồng 12 tháng: cá nhân (dưới) + gia đình do mình trả (trên). */
   function bothChart(s, run) {
