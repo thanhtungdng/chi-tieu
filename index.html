@@ -391,6 +391,8 @@
   .asev { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--line); font-size:14px; } .asev input { appearance:auto; -webkit-appearance:auto; flex:none; padding:0; width:20px; height:20px; margin:0; accent-color:var(--acc); }
   .asev span { flex:1; min-width:0; overflow-wrap:anywhere; } .asev small { display:block; font-size:11.5px; color:var(--mute); } .asev b { font-weight:600; font-variant-numeric:tabular-nums; }
   .asnote { background:var(--soft); border-radius:10px; padding:10px 12px; margin:8px 0; font-size:13.5px; line-height:1.45; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
+  textarea.asnote { display:block; width:100%; box-sizing:border-box; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; font-size:16px; line-height:1.45; resize:none; } textarea.asnote:focus { outline:2px solid var(--acc); border-color:transparent; }
+  .asbtn { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; } .asbtn + .hint { margin-top:0; } .asbtn .cpy { padding:6px 12px; } .asbtn .cpy.alt { background:var(--track); color:var(--ink); }
   .astb tr.tap { cursor:pointer; } .astb tr.on td { background:var(--track); } .astb td:last-child { font-weight:400; } .astb td:nth-child(4) { font-weight:700; } .astb table { font-size:clamp(8.8px,2.9vw,13.5px); letter-spacing:-.25px; } .astb th { font-size:inherit; } .astb td + td, .astb th + th { padding-left:5px; }
   .evseg { margin-bottom:10px; } .evseg button { padding:7px 4px; font-size:13.5px; }
   .foot .thm button { text-decoration:none; padding:6px 10px; } .foot .thm button.on { color:var(--acc); font-weight:700; }
@@ -709,7 +711,7 @@
   pickTheme(savedTheme());
 
   /* ---------------- Gia đình | Cá nhân ---------------- */
-  var KEYS = ['data', 'sum', 'sumMonth', 'repMonth', 'boMonth', 'trCat', 'trMonth', 'cmpMonth', 'viewYear', 'hist', 'as', 'asAt', 'asOff', 'asFor', 'asAll'], curTab = 'add';
+  var KEYS = ['data', 'sum', 'sumMonth', 'repMonth', 'boMonth', 'trCat', 'trMonth', 'cmpMonth', 'viewYear', 'hist', 'as', 'asAt', 'asOff', 'asFor', 'asAll', 'asTxt', 'asEd'], curTab = 'add';
   function setBook(b) {
     if (b === S.book || S.busy) return;
     epoch++;
@@ -2985,6 +2987,10 @@
   }
   var tr1 = function (n) { return (n / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 }); };
   function renderReport() {
+    var t = document.activeElement, pos = t && t.matches('textarea.asnote') ? [t.selectionStart, t.selectionEnd] : null; drawReport();
+    if (pos && (t = document.querySelector('textarea.asnote'))) { t.focus({ preventScroll: true }); t.setSelectionRange(pos[0], pos[1]); }   // đang gõ ghi chú mà số tải xong
+  }
+  function drawReport() {
     renderTitle();
     // Năm cũ: mọi tháng đều đã qua (13), năm so sánh là năm liền trước đó
     var s = viewSum(), body = $('repBody'), old = !isNow(), Y = old ? S.viewYear : S.data.year, run = old ? 13 : runMonth(); body.textContent = '';
@@ -3097,9 +3103,9 @@
   function assetCard() {
     var view = isNow() ? S.data.year : S.viewYear, now = S.data.today.split('-').map(Number), last = now[0] * 12 + now[1] - 1;   // tháng tính liền mạch: năm * 12 + (tháng - 1)
     var ys = (S.sum && S.sum.years || []).concat(S.data.year), first = Math.min.apply(null, ys) * 12;
-    if (S.asFor !== view) { S.asFor = view; S.asAt = Math.max(first, isNow() ? last - 1 : view * 12 + 11); }
+    if (S.asFor !== view) { S.asFor = view; S.asEd = false; S.asAt = Math.max(first, isNow() ? last - 1 : view * 12 + 11); }
     var y = Math.floor(S.asAt / 12), m = S.asAt % 12, card = el('div', 'card'), r = assetYear(y), me = y === S.data.year ? S.sum : r.me, fa = r.fa;
-    var go = function (at) { S.asAt = at; renderReport(); };
+    var go = function (at) { S.asAt = at; S.asEd = false; renderReport(); };
     card.appendChild(el('div', 'lbl', 'Số liệu cho app tài sản'));
     var nav = el('div', 'asnav'), step = function (t, name, at, off) { var b = el('button', null, t); b.type = 'button'; b.setAttribute('aria-label', name); b.disabled = off; b.addEventListener('click', function () { go(at); }); nav.appendChild(b); };
     step('‹', 'Tháng trước', S.asAt - 1, S.asAt <= first);
@@ -3127,19 +3133,39 @@
     var key = function (o) { return [S.asAt, o.own, o.x.iso, o.x.desc, o.x.amount, o.x.id || o.x.row || ''].join('|'); };
     var isOff = function (o) { var k = key(o); return k in off ? off[k] : !o.own && AS_FIXED.test(o.x.desc || ''); };
     card.appendChild(el('div', 'lbl', 'Sự kiện, ghi chú (khoản trên 500k)'));
-    if (!big.length) card.appendChild(el('div', 'hint', 'Tháng này không có khoản nào trên 500k.'));
-    else {
-      var note = el('div', 'asnote'), cb = el('button', 'cpy', 'Chép ghi chú'), text = '';
-      var fill = function () { text = big.filter(function (o) { return !isOff(o); }).map(function (o) { return '- ' + name(o) + ' (' + short(o.x.amount) + ')'; }).join(' '); note.textContent = text || 'Chưa chọn khoản nào'; cb.disabled = !text; };
-      cb.type = 'button'; cb.addEventListener('click', function () { copyText(text, cb); }); fill(); card.appendChild(note); card.appendChild(cb);
-      card.appendChild(el('div', 'hint', 'Bỏ chọn khoản không muốn đưa vào ghi chú:'));
+    // Đã sửa tay thì giữ bản sửa (trong bộ nhớ, tới khi đóng app); bỏ chọn hay chọn lại chỉ bớt hoặc thêm đúng khoản đó
+    var typed = S.asTxt = S.asTxt || {}, at = S.asAt, piece = function (o) { return '- ' + name(o) + ' (' + short(o.x.amount) + ')'; };
+    var auto = function () { return big.filter(function (o) { return !isOff(o); }).map(piece).join(' '); }, textNow = function () { return at in typed ? typed[at] : auto(); };
+    var note = el(S.asEd ? 'textarea' : 'div', 'asnote'), acts = el('div', 'asbtn'), tip = el('div', 'hint'), btn = function (t, alt, f) { var b = el('button', 'cpy' + (alt ? ' alt' : ''), t); b.type = 'button'; b.addEventListener('click', function () { f(b); }); acts.appendChild(b); return b; };
+    var fit = function () { if (S.asEd && note.isConnected) { note.style.height = 'auto'; note.style.height = note.scrollHeight + 2 + 'px'; } };
+    var cb = btn('Chép ghi chú', false, function (b) { copyText(textNow().trim(), b); });
+    btn(S.asEd ? 'Xong' : 'Sửa ghi chú', true, function () { S.asEd = !S.asEd; renderReport(); });
+    var undoB = btn('Lấy lại bản tự gom', true, function () { delete typed[at]; fill(); });
+    var fill = function () {
+      var t = textNow(); if (S.asEd) { if (note.value !== t) note.value = t; fit(); } else note.textContent = t || (big.length ? 'Chưa chọn khoản nào' : 'Tháng này không có khoản nào trên 500k');
+      cb.disabled = !t.trim(); undoB.hidden = !(S.asEd && at in typed); tip.textContent = S.asEd ? 'Sửa thẳng trong ô trên' + (big.length ? ', hoặc bỏ chọn khoản không muốn đưa vào:' : '.') : '';
+    };
+    card.appendChild(note); card.appendChild(acts);
+    if (S.asEd) {
+      note.rows = 3; note.setAttribute('aria-label', 'Ghi chú tháng ' + (m + 1) + '/' + y); note.addEventListener('input', function () { typed[at] = note.value; fill(); }); setTimeout(fit, 0);
+      card.appendChild(tip);
       big.forEach(function (o) {
         var l = el('label', 'asev'), c = el('input'), n = el('span', null, name(o)); c.type = 'checkbox'; c.checked = !isOff(o);
-        c.addEventListener('change', function () { off[key(o)] = !c.checked; fill(); });
+        c.addEventListener('change', function () {
+          off[key(o)] = !c.checked; var p = piece(o), miss = false;
+          if (at in typed) {
+            var t = typed[at], i = t.indexOf(p); while (i >= 0 && /\S/.test(t.charAt(i + p.length))) i = t.indexOf(p, i + 1);
+            if (c.checked) { if (i < 0) typed[at] = (t.trim() ? t.replace(/\s+$/, '') + ' ' : '') + p; }
+            else if (i >= 0) { var z = t.slice(i + p.length); typed[at] = z.trim() ? t.slice(0, i) + z.replace(/^ +/, '') : t.slice(0, i).replace(/\s+$/, ''); }
+            else miss = true;
+          }
+          fill(); if (miss) tip.textContent = 'Bạn đã sửa chữ của khoản "' + name(o) + '", hãy xóa tay trong ô trên.';
+        });
         n.appendChild(el('small', null, o.x.iso.slice(8, 10) + '/' + o.x.iso.slice(5, 7) + ' · ' + (o.own ? 'Cá nhân' : 'Gia đình' + (o.x.person ? ' · ' + o.x.person : ''))));
         l.appendChild(c); l.appendChild(n); l.appendChild(el('b', null, fmt(o.x.amount))); card.appendChild(l);
       });
     }
+    fill();
 
     var more = el('button', 'more', S.asAll ? 'Thu gọn' : 'Xem bảng 12 tháng của ' + y); more.type = 'button'; more.setAttribute('aria-expanded', String(!!S.asAll));
     more.addEventListener('click', function () { S.asAll = !S.asAll; renderReport(); });
