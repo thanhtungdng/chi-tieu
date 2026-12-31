@@ -374,9 +374,10 @@
   :root { --me:#8a5a00; --fam:#0f7b6c; }
   .both .split { display:flex; gap:2px; height:14px; border-radius:7px; overflow:hidden; margin:12px 0 10px; }
   .both .split span { min-width:3px; }
-  .both table { width:100%; border-collapse:collapse; font-size:13.5px; font-variant-numeric:tabular-nums; }
+  .both table { width:100%; border-collapse:collapse; font-size:clamp(10.5px,3.4vw,13.5px); font-variant-numeric:tabular-nums; }
   .both th { font-size:11.5px; font-weight:400; color:var(--mute); text-align:right; padding:4px 0; }
   .both td { text-align:right; padding:8px 0; border-top:1px solid var(--line); white-space:nowrap; }
+  .both td + td, .both th + th { padding-left:8px; }
   .both td:first-child, .both th:first-child { text-align:left; }
   .both td:last-child, .both tr.t td { font-weight:700; }
   .both i.sw { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; }
@@ -2564,10 +2565,10 @@
     if (all > 0) card.appendChild(bar);
     var tb = el('table'), row = function (cells, tag, cls) { var tr = el('tr', cls); cells.forEach(function (c) { var d = el(tag); if (c instanceof Node) d.appendChild(c); else d.textContent = c; tr.appendChild(d); }); tb.appendChild(tr); };
     var nm = function (t, c) { var w = el('span'), i = el('i', 'sw'); i.style.background = c; w.appendChild(i); w.appendChild(document.createTextNode(t)); return w; };
-    row(['', 'TM/CK', 'TCB', 'VPB', 'Cộng'], 'th');
-    row([nm('Cá nhân', 'var(--me)')].concat(me.map(short), short(M)), 'td');
-    row([nm('Gia đình', 'var(--fam)')].concat(fa.map(short), short(F)), 'td');
-    row(['Tổng'].concat(me.map(function (x, i) { return short(x + fa[i]); }), short(all)), 'td', 't');
+    // Cách trả xếp theo hàng dọc, để số đầy đủ vừa bề ngang điện thoại
+    row(['', nm('Cá nhân', 'var(--me)'), nm('Gia đình', 'var(--fam)'), 'Tổng'], 'th');
+    ['TM/CK', 'TCB', 'VPB'].forEach(function (t, i) { row([t, fmt(me[i]), fmt(fa[i]), fmt(me[i] + fa[i])], 'td'); });
+    row(['Cộng', fmt(M), fmt(F), fmt(all)], 'td', 't');
     card.appendChild(tb);
     return card;
   }
