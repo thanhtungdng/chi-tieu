@@ -2231,7 +2231,7 @@
     [['fam', 'Gia đình'], ['me', 'Cá nhân'], ['', 'Không tính']].forEach(function (k) {
       var b = el('button', o.book === k[0] ? 'on' : '', k[1]); b.type = 'button'; b.setAttribute('aria-pressed', String(o.book === k[0])); b.addEventListener('click', function () { o.book = k[0]; done(); }); seg.appendChild(b);
     });
-    tip.textContent = feeLocked(o) ? 'Muốn ghi vào Cá nhân, bấm Cá nhân ở đầu trang, nhập mã riêng rồi thêm phí ở đó.' : o.book ? 'Ghi vào sổ thẻ và ' + (o.book === 'me' ? 'Cá nhân, nhóm Khác.' : 'Gia đình, nhóm Chi khác.') : 'Chỉ ghi vào sổ thẻ, tổng chi không đổi.';
+    tip.textContent = feeLocked(o) ? 'Muốn ghi vào Cá nhân: sang tab Nhập, bấm Cá nhân ở đầu trang, nhập mã riêng, rồi quay lại tab Thẻ để thêm phí.' : o.book ? 'Ghi vào sổ thẻ và ' + (o.book === 'me' ? 'Cá nhân, nhóm Khác.' : 'Gia đình, nhóm Chi khác.') : 'Chỉ ghi vào sổ thẻ, tổng chi không đổi.';
     if (feeLocked(o)) tip.className = 'hint over1';
     box.appendChild(seg); box.appendChild(tip); return box;
   }
@@ -2332,7 +2332,7 @@
       call('year', { year: was }, function (d) { if (document.contains(wait) && !$('tab-card').hidden && !S.cd) openItem(c, x, mid, d); }, function (e) { wait.textContent = e.message; });
       return;
     }
-    mid.appendChild(el('div', 'hint over1', x.part === 'me' && !isMe() ? 'Khoản Cá nhân: bấm Cá nhân ở đầu trang rồi mở lại tab Thẻ để sửa.' : x.part === 'fam' && isMe() ? 'Khoản Gia đình: bấm Gia đình ở đầu trang rồi mở lại tab Thẻ để sửa.' :
+    mid.appendChild(el('div', 'hint over1', x.part === 'me' && !isMe() ? 'Khoản Cá nhân: sang tab Nhập, bấm Cá nhân ở đầu trang, rồi quay lại tab Thẻ để sửa.' : x.part === 'fam' && isMe() ? 'Khoản Gia đình: sang tab Nhập, bấm Gia đình ở đầu trang, rồi quay lại tab Thẻ để sửa.' :
       x.id ? 'Cần dán Code.gs bản 23 mới sửa được khoản hoàn tiền này.' : x.part ? 'Tìm khoản này ở tab Tổng hợp, năm ' + x.iso.slice(0, 4) + ', để sửa.' : 'Khoản này không nhập từ app. Sửa trong Google Sheet' + (x.row ? ', sheet thẻ ' + c.code + ', dòng ' + x.row : '') + '.'));
   }
   /** Khoản chi trong năm nay (hoặc trong from, số của một năm) khớp điều kiện, null nếu không thấy. */
