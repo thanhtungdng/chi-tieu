@@ -806,7 +806,7 @@
     if ((t === 'sum' || t === 'rep') && !isNow()) loadOld();
     window.scrollTo(0, 0);
     if (reloadLate) reloadAll();
-    fixCard();
+    fixCard(); faCheck();
   }
 
   /* ---------------- Nhập ---------------- */
@@ -1225,9 +1225,15 @@
     b.addEventListener('click', function () { S.fa = { desc: '', cat: '', same: false, amount: '' }; renderSummary(); var i = $('faName'); if (i) i.focus(); });
     return b;
   }
+  /** Đã rời form thêm khoản cố định mà chưa rõ máy chủ đã ghi chưa: tải lại một lần để hiện đúng. */
+  var faLost = false;
+  function faCheck() {
+    if (!faLost || S.fa || S.busy || isMe()) return;
+    faLost = false; setTimeout(function () { refresh(true); }, 0);
+  }
   /** Form thêm khoản cố định, ngay trong khung. Số đang gõ nằm ở S.fa nên vẽ lại không mất. */
   function fixForm() {
-    var f = el('div', 'lvform'), a = S.fa, m = S.sumMonth, name = el('input'), sel = el('select'), money = el('input'), pv = el('div', 'hint'), box = el('div'), er = el('div', 'hint over1'), seg = el('div', 'seg'), how = el('div', 'hint');
+    var f = el('div', 'lvform'), a = S.fa, m = a.sent ? a.sent.month : S.sumMonth, name = el('input'), sel = el('select'), money = el('input'), pv = el('div', 'hint'), box = el('div'), er = el('div', 'hint over1'), seg = el('div', 'seg'), how = el('div', 'hint');
     var num = function () { var n = Number(a.amount.replace(/[^\d]/g, '')) || 0; return n && n < 1000 ? n * 1000 : n; };
     var lbl = function (t) { f.appendChild(el('div', 'lbl', t)); };
     lbl('Tên khoản'); name.id = 'faName'; name.maxLength = 40; name.autocomplete = 'off'; name.placeholder = 'VD: Internet'; name.value = a.desc; name.setAttribute('aria-label', 'Tên khoản'); name.style.textAlign = 'left'; f.appendChild(name);
@@ -1249,21 +1255,29 @@
     money.addEventListener('input', function () { var d = money.value.replace(/[^\d]/g, ''); money.value = a.amount = d ? fmt(Number(d)) : ''; er.textContent = ''; show(); });
     f.appendChild(el('div', 'hint', 'Có từ tháng ' + m + ' tới hết năm, sang năm mới app tự tạo tiếp.')); f.lastChild.style.marginTop = '12px';
     var ac = el('div', 'actions'), no = el('button', null, 'Hủy'), ok = el('button', 'ok', 'Thêm'); no.type = ok.type = 'button';
-    no.addEventListener('click', function () { S.fa = null; renderSummary(); });
+    no.addEventListener('click', function () { S.fa = null; renderSummary(); faCheck(); });
+    // Đang gửi hoặc chưa rõ kết quả: khóa ô, chỉ cho gửi lại đúng nội dung cũ
+    var lock = function () {
+      [name, sel, money].concat([].slice.call(seg.children)).forEach(function (x) { x.disabled = !!a.sent; });
+      ok.disabled = no.disabled = !!a.busy; ok.textContent = a.busy ? 'Đang thêm…' : a.sent ? 'Thêm lại' : 'Thêm'; er.textContent = a.busy ? '' : a.err || '';
+    };
     ok.addEventListener('click', function () {
       if (S.busy) return;
       var d = a.desc.replace(/\s+/g, ' ').trim(), have = !a.sent && (S.data.fixed || []).some(function (x) { return !x.old && x.year === S.data.year && x.m >= m && x.desc.toLowerCase() === d.toLowerCase(); });
       var bad = !d ? 'Nhập tên khoản' : d.indexOf('|') >= 0 ? 'Tên khoản không dùng dấu |' : have ? 'Đã có khoản cố định "' + d + '"' : !a.cat ? 'Chọn phân loại' : a.same && !num() ? 'Nhập số tiền mỗi tháng' : '';
       if (bad) { er.textContent = bad; er.scrollIntoView({ block: 'nearest' }); return; }
-      S.busy = true; ok.disabled = no.disabled = true; ok.textContent = 'Đang thêm…'; a.sent = true;
-      call('fixedAdd', { entry: { desc: d, cat: a.cat, same: a.same, amount: a.same ? num() : 0, year: S.data.year, month: m } }, function (x) {
-        S.busy = false; S.fa = null; S.data = x; S.sumStale = true; prefetchSummary(10); renderData(); if (!$('tab-sum').hidden) { renderSummary(); sumStatus('Đã thêm ' + d + ' từ tháng ' + m); }
-      }, function (e) {
-        S.busy = false; ok.disabled = no.disabled = false; ok.textContent = 'Thêm'; if (!e.unsure) a.sent = false;
-        er.textContent = e.unsure ? 'Mạng chậm nên chưa rõ đã thêm chưa. Bấm Thêm lại, app sẽ không thêm trùng.' : e.message; er.scrollIntoView({ block: 'nearest' });
+      var e = a.sent = a.sent || { desc: d, cat: a.cat, same: a.same, amount: a.same ? num() : 0, year: S.data.year, month: m };
+      S.busy = a.busy = true; a.err = ''; lock();
+      call('fixedAdd', { entry: e }, function (x) {
+        S.busy = a.busy = faLost = false; S.fa = null; S.data = x; S.sumStale = true; prefetchSummary(10); renderData(); if (!$('tab-sum').hidden) { renderSummary(); sumStatus('Đã thêm ' + e.desc + ' từ tháng ' + e.month); }
+      }, function (x) {
+        S.busy = a.busy = false; if (x.unsure) faLost = true; else if (!faLost) a.sent = null;
+        a.err = x.unsure ? 'Mạng chậm nên chưa rõ đã thêm chưa. Bấm Thêm lại, app sẽ không thêm trùng.' : x.message;
+        if (S.fa !== a) { faCheck(); return; }
+        if (f.isConnected) { lock(); er.scrollIntoView({ block: 'nearest' }); } else if (!$('tab-sum').hidden) renderSummary();
       });
     });
-    ac.appendChild(no); ac.appendChild(ok); f.appendChild(ac); f.appendChild(er); show(); return f;
+    ac.appendChild(no); ac.appendChild(ok); f.appendChild(ac); f.appendChild(er); show(); lock(); return f;
   }
 
   function saveFixed() {
