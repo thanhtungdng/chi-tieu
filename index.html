@@ -1866,21 +1866,24 @@
     return new Date(t[0], t[1], 0).getDate() - t[2] + 1;
   }
   /**
-   * Dự báo chi cả tháng này (Gia đình): số đã chi, cộng trung bình phần chi sau ngày này của 6 tháng trước.
+   * Dự báo chi cả tháng này (Gia đình): số đã chi, cộng trung bình phần chi sau ngày này của 6 tháng trước, cộng khoản cố định chưa trả.
+   * Khoản cố định tính riêng (chưa nhập số thì lấy số tháng trước), nên bỏ ra khỏi phần trung bình để không tính hai lần.
    * Từ ngày 5 mới dự báo, trước đó sai nhiều. Trả về null nếu chưa đủ 6 tháng.
    */
   function forecast(total) {
     var left = daysLeft(), t = S.data.today.split('-').map(Number); if (isMe() || left < 2 || t[2] < 5) return null;
-    var rest = [], need = 0;
+    var rest = [], need = 0, low = function (x) { return String(x.desc || '').trim().toLowerCase(); };
+    var fx = (S.data.fixed || []).filter(function (x) { return x.year === t[0] && x.m === t[1] && !x.old; }), names = fx.map(low);
+    var owe = fx.reduce(function (a, x) { return a + (x.paid ? 0 : x.amount || x.last || 0); }, 0);
     for (var i = 1; i <= 6; i++) {
       var m = t[1] - 1 - i, y = t[0]; if (m < 0) { m += 12; y--; }
       var src = y === t[0] ? S.sum : S.hist[y] || (S.hist[y] = readYear(y)); if (y !== t[0] && !S.fresh[y]) fcYear(y); if (!src) { need = y; break; }
-      rest.push((src.events[m] || []).reduce(function (a, x) { return a + (x.iso.slice(0, 7) === y + '-' + (m < 9 ? '0' : '') + (m + 1) && +x.iso.slice(8) > t[2] ? x.amount : 0); }, 0));
+      rest.push((src.events[m] || []).reduce(function (a, x) { return a + (x.iso.slice(0, 7) === y + '-' + (m < 9 ? '0' : '') + (m + 1) && +x.iso.slice(8) > t[2] && names.indexOf(low(x)) < 0 ? x.amount : 0); }, 0));
     }
     if (need) return null;
     var ahead = (S.sum.events[t[1] - 1] || []).reduce(function (a, x) { return a + (x.iso > S.data.today ? x.amount : 0); }, 0);   // khoản đã nhập sẵn cho những ngày tới
     var add = rest.reduce(function (a, b) { return a + b; }, 0) / 6;
-    return { sum: total - ahead + Math.max(ahead, add) };
+    return { sum: total - ahead + Math.max(ahead, add) + owe };
   }
   /** Cả năm nay (Gia đình): so các tháng đã xong với dự chi của đúng các tháng đó. Hiện từ tháng 2. */
   function yearGap(s, cats) {
