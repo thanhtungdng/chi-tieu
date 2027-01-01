@@ -2846,7 +2846,7 @@
       var gap = Math.round(budget - cats.reduce(function (a, x) { return a + planOf(x.c.code); }, 0));   // sửa tay trong sheet thì tổng có thể lệch dự chi
       if (gap) gc.appendChild(el('div', 'left1' + (gap < 0 ? ' err1' : ''), (gap > 0 ? 'Chưa chia ' : 'Chia quá ') + fmt(Math.abs(gap)) + 'đ so với dự chi'));
       var top = Math.max.apply(null, shown.map(function (x) { return Math.max(x.v, planOf(x.c.code)); }).concat(1));
-      var idle = shown.filter(function (x) { return x.v === 0; }), fold = idle.length > 1 && S.sumMonth !== 0;
+      var idle = shown.filter(function (x) { return x.v === 0; }), fold = idle.length > 1;
       gc.setAttribute('data-more', 'idle');
       shown.forEach(function (x) {
         if (fold && x.v === 0 && !isOpen('idle')) return;
